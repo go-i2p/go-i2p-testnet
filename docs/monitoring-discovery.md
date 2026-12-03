@@ -204,8 +204,12 @@ two are what the dashboard uses:
    `IdentHash()` returns exactly the base64 string used in the two sources
    above. Verified: a live router's `router.info` yields
    `AutoCdqqsW~S6nnqEG~BQgcUhMdxbLqwWN3qO0h0zso=`, which is the name of its own
-   file in its peers' netDb directories. go-i2p does not publish a
-   `router.info` yet, so its node shows no hash and only inferred edges.
+   file in its peers' netDb directories. go-i2p now writes and publishes its
+   own `router.info`, so its node has a hash and i2pd→go-i2p edges are
+   *observed* (i2pd reports the NTCP2 session). go-i2p→i2pd edges remain
+   *inferred* only because the collector reads session tables from i2pd's
+   webconsole and go-i2p has none — go-i2p's own outbound sessions surface in
+   `peers` (TCP view), not the topology graph.
 
 The webconsole JSON endpoint (`/jsonrpc`) is **not usable in this build**. It
 was tested directly: `http.api_enabled` is not a recognised option in the

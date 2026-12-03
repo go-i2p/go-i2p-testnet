@@ -101,9 +101,14 @@ disk unloaded (`Routers: 1` in the webconsole). Router identity lives on the
 per-router volume, so restarts don't invalidate published RouterInfos.
 
 Notes:
-- The go-i2p router currently only *consumes* RouterInfos — it does not
-  publish its own router.info yet, so `verify_netdb`'s expected count equals
-  the number of i2pd routers.
+- The go-i2p router now **writes its own `router.info`** and publishes its
+  RouterInfo to peers over the live session (not via the shared volume —
+  `sync_shared` only collects the i2pd routers' RIs, so the shared volume's
+  count equals the number of i2pd routers). Because go-i2p's RI reaches the
+  i2pd routers over the session, each i2pd router's netDb count is
+  *(number of i2pd routers) + 1* — e.g. with 4 i2pd routers, `verify_netdb`
+  shows each i2pd router at 5 while the shared volume holds 4. The earlier
+  note that go-i2p "only consumes RouterInfos" is outdated.
 - i2pd >= 2.51 is required (the image uses alpine 3.22 / i2pd 2.56): older
   i2pd hardcodes reserved-IP-range rejection when parsing RouterInfos and
   deletes every peer on a private-subnet testnet regardless of
@@ -114,16 +119,26 @@ Notes:
 The go-i2p node runs with `--bootstrap.type local`, which imports RouterInfos
 from known netDb paths instead of clearnet reseed servers; the shared netDb is
 bind-mounted at `/root/.i2pd` (one of those search paths) to make that work.
-go-i2p exits when bootstrap finds no RouterInfos, so the container runs it in
-a retry loop — **a go-i2p node crash-looping with "no valid netDb directory
-found" is expected until the first `sync` publishes the i2pd RouterInfos**,
-after which the next retry logs `bootstrap completed successfully`.
+Current go-i2p master **no longer exits when bootstrap finds no RouterInfos**:
+it logs `no valid netdb directory found` as a warning and continues operating
+with a limited netDb (`bootstrap failed, continuing with limited NetDB ...
+target=2`). The container still wraps the binary in a retry loop, but on a
+current build that loop is effectively vestigial — the process stays up from
+the first launch (no crash-loop), and the RouterInfos arrive over live NTCP2
+sessions shortly after the i2pd peers come up. (On an older build that *did*
+exit on empty bootstrap, the retry loop was what kept the container alive until
+`sync` published the i2pd RouterInfos.)
 
 Known upstream go-i2p gaps this testnet currently surfaces (the point of the
 exercise):
-- go-i2p publishes a caps-only RouterInfo with `host=::` inside Docker (no
-  UPnP/NAT-PMP available, and no config to set the host explicitly), so peers
-  cannot dial it inbound.
+- **Resolved:** go-i2p now publishes a RouterInfo with a real `host=`/`port=`
+  via the `router.external_address` knob (set to the container's bridge IP in
+  the generated config), which bypasses the public-routability gate that
+  otherwise rejected the private IP and produced a caps-only RI (`host=::`).
+  i2pd therefore dials go-i2p **inbound** over NTCP2 (observed in `peers` as
+  `ESTABLISHED TCP i2pd:<ephemeral> -> go-i2p:<listening-port>` and in the
+  dashboard topology as observed i2pd→go-i2p edges). The old "peers cannot dial
+  it inbound" gap is closed at the publish layer.
 - go-i2p's outbound NTCP2/SSU2 connection attempts toward i2pd are visible in
   the i2pd logs. The network-ID mismatch that previously caused i2pd to reject
   them (`SessionRequest networkID 2 mismatch. Expected 5`) is resolved by
@@ -201,15 +216,18 @@ dashboard reads that certificate through the Docker API and trusts *only* it
 go-i2p is configured for plaintext HTTP on the internal-only bridge, with its
 own `allow_plaintext_non_loopback` policy opt-in set in the generated config.
 
-**Known limitation — go-i2p is only observable once bootstrapped.** Upstream
-go-i2p will not start its I2PControl server until its netDb holds 40
-RouterInfos, and that floor is not configurable (`--bootstrap.low-peer-threshold`
-and `--bootstrap.minimum-reseed-peers` do not change it). On a small testnet
-the router therefore stays `down` with reason `not-serving` and never
-publishes `router.info`. The dashboard reports this honestly and, because
-I2PControl is not the only channel available, adds a plain-language
-explanation derived from the router's own captured log telling you to run
-`sync` or add routers. Fixing the floor itself belongs to go-i2p, not here.
+**go-i2p is observable once bootstrapped (floor now configurable).** Upstream
+go-i2p gates its I2PControl server (and full startup) on a minimum RouterInfo
+count. That floor was historically a hardcoded 40 and not configurable, which
+left go-i2p `down` with reason `not-serving` on a small testnet. It is now
+configurable via `--bootstrap.emergency-reseed-floor`, and the generated go-i2p
+config sets it to `2` (with `--bootstrap.low-peer-threshold 1`), so on a small
+testnet go-i2p clears the floor, starts I2PControl, and shows `up` on the
+dashboard once it has bootstrapped (confirmed live: go-i2p reaches `up`, and a
+direct probe of `http://<go-i2p>:7650/` returns a JSON-RPC response). The
+dashboard still reports `not-serving` honestly if a router's control endpoint
+is not yet listening, and adds a plain-language explanation derived from the
+router's own captured log telling you to run `sync` or add routers.
 
 **Password:** all routers share one I2PControl password. The CLI resolves it
 in this order: the `GO_I2P_TESTNET_I2PCONTROL_PASSWORD` environment
@@ -238,6 +256,10 @@ make build && ./bin/go-i2p-testnet   # then: start; add i2pd_router; ...
  - [ ] Reseed via node (i2pd)
  - [ ] Reseed via node (i2p java)
  - [ ] i2p java router node (startup + config)
- - [ ] go-i2p RouterInfo publishing (blocked on go-i2p writing router.info)
+ - [x] go-i2p RouterInfo publishing — go-i2p now writes its own `router.info`
+       and publishes its RouterInfo to peers over the live session (i2pd
+       accepts it: `NetDb: RouterInfo added`). Remaining nuance: `sync_shared`
+       does not yet collect go-i2p's RI into the shared volume, so it reaches
+       peers only over the session, not via the shared-netDb `sync` path.
  - Metrics
    - [ ] TCP connection with daemon to relay router information

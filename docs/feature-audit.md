@@ -103,6 +103,14 @@ but a router that is stopped and restarted is **permanently lost by the dashboar
 ### Important
 
 - **I-1 — go-i2p can only ever contribute inferred edges.** Sessions are read for i2pd only ([collector.go:446](../lib/monitor/dashboard/collector.go) returns nil unless `Impl == ImplI2PD`), and go-i2p publishes no `router.info` in this image — verified inside the running container: `/root/.go-i2p/config/router.info: No such file or directory` (also an open README TODO). Its roster node is therefore hash-less (`hash: ""` live) and cannot be matched by either strategy. Live: `router-goi2p-4` appeared with 3 inferred `netdb` out-edges and zero observed edges, while the three i2pd routers had 6 observed hash-matched edges. Metrics themselves work fine (go-i2p served all 15 properties including fast/high-capacity peers).
+
+  > **Build note (2026-12-02):** the "no `router.info`" half of this finding is
+  > now outdated — current go-i2p master writes `/root/.go-i2p/config/router.info`
+  > and publishes its RouterInfo (i2pd logs `NetDb: RouterInfo added`), so the
+  > go-i2p roster node now has a hash and i2pd→go-i2p edges are **observed**.
+  > The *collector* half still holds: sessions are read for i2pd only, so
+  > go-i2p→i2pd edges remain *inferred* (go-i2p's own outbound sessions appear
+  > in `peers`, not the topology graph). See FINDINGS.md re-run.
 - **I-2 — four i2pd fields are permanently empty.** i2pd 2.56.0 does not serve `i2p.router.net.tunnels.inbound`, `.outbound`, `i2p.router.netdb.fastpeers` or `.highcapacitypeers` over I2PControl. Confirmed three ways: each router's own log prints `unknown request ...` for exactly those four; a direct `RouterInfo` probe returned only `knownpeers` and `bw.inbound.1s` from a five-property request (the other three were silently dropped); and the UI shows `fast_peers: null`, `high_capacity_peers: null`. Tunnels in/out are recovered via the webconsole enrich path ([collector.go:530](../lib/monitor/dashboard/collector.go), wired at [main.go:105-114](../main.go)) — verified live parsing 5 inbound / 5 outbound from the real tunnels page. Fast/high-capacity peers have no alternative source and render `not served by i2pd`, which is honest but leaves two peer-related fields unobservable for i2pd.
 - **I-3 — `sync` / `sync_netdb` strand routers in standalone mode.** `syncNetDb` restarts every i2pd router ([main.go:585](../main.go)), which is a stop/start cycle. In CLI mode this is harmless (see B-1 scope), but with a standalone dashboard attached it triggers B-1: after running `sync_netdb` against the live testnet, `router-i2pd-1` went `down`/`unreachable` and stayed there. The operator's normal bootstrap step therefore silently degrades the standalone dashboard.
 

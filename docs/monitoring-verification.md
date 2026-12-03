@@ -138,15 +138,25 @@ go-i2p-testnet» sync
 ```
 
 - After `add`: both i2pd routers `up` (green) within one 5 s cycle over
-  pinned HTTPS; go-i2p `down` with a connection error — **expected** per
-  the README (go-i2p crash-loops until the first `sync` publishes
-  RouterInfos; the retry loop keeps the container alive).
+  pinned HTTPS; go-i2p `down` with a connection error until it bootstraps.
+  (Historically this was because go-i2p crash-looped until the first `sync`
+  published RouterInfos. Current go-i2p master no longer exits on empty
+  bootstrap — it warns and continues — so the node now comes `up` once it
+  clears the (now-configurable) reseed floor and starts I2PControl, rather
+  than crash-looping.)
 - After `sync`: the i2pd routers were `up` and peer counts became non-zero
   (`known_peers` 1→…), proving live data flows through the dashboard. The
   go-i2p router stayed `down` even after `sync` on a 4-router net, because
   the shared netDb held 3 RouterInfos against its 40-peer floor — see
   limitation 1. An earlier version of this document claimed all routers came
   up at this scale; that was only true once enough routers existed.
+
+  > **Build note:** the 40-peer floor and the "stays down at 4 routers"
+  > behavior above are from an older go-i2p build. On current master the floor
+  > is configurable (`--bootstrap.emergency-reseed-floor`, set to `2` in the
+  > generated config) and go-i2p reaches `up` on a small testnet — confirmed in
+  > the 2026-12-02 re-run in FINDINGS.md. The scale run below is retained as a
+  > historical record of the old-build behavior.
 
 ## 4. End-to-end run (scale, 53 routers)
 
@@ -341,14 +351,17 @@ inferred edges, hashes derived for the three i2pd routers).
 
 ## Known limitations / open questions
 
-1. **go-i2p bootstrap floor**: upstream go-i2p requires 40 RouterInfos
-   before it starts its I2PControl server. Confirmed not configurable:
-   `--bootstrap.low-peer-threshold 1` and `--bootstrap.minimum-reseed-peers 1`
-   both still log `threshold=40`, and after 5 attempts the process exits
-   (`EXIT=1`) and the container's retry loop restarts it, so nothing ever
-   listens on 7650 below that floor. A small testnet therefore shows the
-   go-i2p router as `down` / `not-serving` with no metrics, now accompanied by
-   the log-derived explanation above. Fixing the floor belongs to go-i2p.
+1. **go-i2p bootstrap floor (now configurable).** Upstream go-i2p gates its
+   I2PControl server on a minimum RouterInfo count. This was historically a
+   hardcoded 40 that `--bootstrap.low-peer-threshold` / `--bootstrap.minimum-reseed-peers`
+   did not change (it logged `threshold=40`, exited `EXIT=1` after retries, and
+   nothing listened on 7650 below the floor). It is now configurable via
+   `--bootstrap.emergency-reseed-floor`, and the generated go-i2p config sets it
+   to `2` (with `--bootstrap.low-peer-threshold 1`). Confirmed live: go-i2p logs
+   `shortfall=2 threshold=2`, clears the floor, starts I2PControl, and shows
+   `up` on a small testnet. The dashboard still reports `not-serving` honestly
+   if a router's control endpoint is not yet listening, with the log-derived
+   explanation.
 2. **go-i2p I2PControl over cleartext HTTP** on the internal bridge
    (go-i2p has no TLS cert generation for I2PControl; the explicit
    `allow_plaintext_non_loopback: true` in its config is the required

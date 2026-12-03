@@ -52,10 +52,16 @@ the audit's `067f30c`).
    live-verified in the audit §I-2). Tunnel counts are recovered by scraping
    the webconsole HTML inside the container; fast/high-cap peers have **no
    source at all** and render `not served by i2pd`.
-2. **go-i2p is only observable once bootstrapped** — its I2PControl server
-   won't start until netDb holds 40 RouterInfos (upstream, not configurable),
-   and it publishes no `router.info`, so it can only ever contribute
-   *inferred* topology edges (audit §I-1).
+2. **go-i2p is observable once bootstrapped (floor now configurable).** Its
+   I2PControl server was gated on a hardcoded 40-RouterInfo floor (not
+   configurable); it is now configurable via `--bootstrap.emergency-reseed-floor`
+   and the generated config sets it to `2`, so go-i2p reaches `up` on a small
+   testnet. go-i2p also now writes and publishes its own `router.info`, so
+   i2pd→go-i2p edges are **observed** (i2pd reports the NTCP2 session). The
+   remaining gap is one-directional: go-i2p→i2pd edges stay *inferred* because
+   the topology collector reads session tables from i2pd's webconsole and
+   go-i2p has no webconsole — go-i2p's own outbound sessions surface only in
+   `peers` (TCP view), not the topology graph (audit §I-1).
 3. **No per-tunnel, per-destination, or latency data.** The `Sample` struct
    ([client.go:103-122](./lib/monitor/i2pcontrol/client.go:103-122)) is 15
    aggregate counters. There is nothing about individual tunnels, tunnel hop
@@ -285,8 +291,9 @@ report timing honestly rather than retrying silently.
   I2P client inside the netnet sending through tunnels; this is the only way
   to get end-to-end delivery data).
 
-**Dependencies:** upstream go-i2p fixes (SSU2 B2, router.info publishing)
-gate how meaningful multi-impl views are. **Verify with maintainers** how
+**Dependencies:** upstream go-i2p fixes (SSU2 B2) gate how meaningful
+multi-impl views are; router.info publishing is now done (go-i2p writes and
+publishes its RI, accepted by i2pd). **Verify with maintainers** how
 much upstream roadmap exists.
 
 **Essential vs optional:** Phases 0-2 are essential to the stated target;

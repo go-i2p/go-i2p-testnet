@@ -60,9 +60,11 @@ func CreateRouterContainer(cli *client.Client, ctx context.Context, routerID int
 	//   paths, one of which (/root/.i2pd/netDb) is bound to the shared netDb.
 	// - strict-routerinfo-network-validation=false: peers run netid 5, which
 	//   strict validation would reject.
-	// go-i2p exits when bootstrap finds no RouterInfos, which is expected
-	// until peers have published to the shared netDb, so retry inside the
-	// container: docker restart backoff would grow past the sync window,
+	// Current go-i2p master does NOT exit when bootstrap finds no RouterInfos:
+	// it logs "no valid netdb directory found" as a warning and continues with
+	// a limited netDb, so the process stays up from the first launch. The retry
+	// loop is kept as a safety net for older builds (and for any future fatal
+	// bootstrap path): docker restart backoff would grow past the sync window,
 	// and the loop keeps the container alive for exec and log capture.
 	containerConfig := &container.Config{
 		Image: "go-i2p-node",
