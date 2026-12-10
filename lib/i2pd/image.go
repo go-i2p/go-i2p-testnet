@@ -9,12 +9,13 @@ import (
 	"github.com/docker/docker/client"
 )
 
-func BuildImage(cli *client.Client, ctx context.Context) error {
+func BuildImage(cli *client.Client, ctx context.Context, noCache bool) error {
 	log.WithFields(map[string]interface{}{
 		"imageName":  docker_control.I2PDNode.ImageName,
 		"dockerfile": docker_control.I2PDNode.DockerfileName,
+		"noCache":    noCache,
 	}).Debug("Starting i2pd Docker image build")
-	err := docker_control.BuildDockerImage(cli, ctx, docker_control.I2PDNode.ImageName, docker_control.I2PDNode.DockerfileName)
+	err := docker_control.BuildDockerImage(cli, ctx, docker_control.I2PDNode.ImageName, docker_control.I2PDNode.DockerfileName, noCache)
 	if err != nil {
 		log.WithFields(map[string]interface{}{
 			"imageName":  docker_control.I2PDNode.ImageName,

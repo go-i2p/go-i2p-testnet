@@ -28,23 +28,35 @@ type DockerMessage struct {
 	Error string `json:"error,omitempty"`
 }
 
-func BuildDockerImage(cli *client.Client, ctx context.Context, imageName, dockerfileName string) error {
+// BuildDockerImage builds the node image from its embedded Dockerfile.
+//
+// When noCache is true the build skips the "image already exists" short-circuit
+// and passes NoCache to the Docker build. This matters because the go-i2p
+// Dockerfile clones go-i2p master with an unpinned `git clone`: Docker's layer
+// cache would otherwise reuse a stale clone layer on rebuild, silently keeping
+// an old binary (and its pinned dependencies) even after the image tag is
+// removed. `rebuild` sets noCache so it reliably picks up upstream changes.
+func BuildDockerImage(cli *client.Client, ctx context.Context, imageName, dockerfileName string, noCache bool) error {
 	log.WithFields(map[string]interface{}{
 		"imageName":      imageName,
 		"dockerfileName": dockerfileName,
+		"noCache":        noCache,
 	}).Debug("Starting Docker image build")
 
-	// Check if the image already exists
-	exists, err := imageExists(cli, ctx, imageName)
-	if err != nil {
-		log.WithError(err).Error("Failed to check if Docker image exists")
-		return fmt.Errorf("error checking for Docker image: %v", err)
-	}
+	// Check if the image already exists. A no-cache build always rebuilds, so
+	// skip the short-circuit in that case.
+	if !noCache {
+		exists, err := imageExists(cli, ctx, imageName)
+		if err != nil {
+			log.WithError(err).Error("Failed to check if Docker image exists")
+			return fmt.Errorf("error checking for Docker image: %v", err)
+		}
 
-	// If the image exists, skip building it
-	if exists {
-		log.WithField("imageName", imageName).Debug("Docker image already exists, skipping build")
-		return nil
+		// If the image exists, skip building it
+		if exists {
+			log.WithField("imageName", imageName).Debug("Docker image already exists, skipping build")
+			return nil
+		}
 	}
 
 	// Retrieve the Dockerfile content from the embedded files
@@ -91,6 +103,7 @@ func BuildDockerImage(cli *client.Client, ctx context.Context, imageName, docker
 		Tags:       []string{imageName},
 		Dockerfile: "Dockerfile",
 		Remove:     true,
+		NoCache:    noCache,
 	}
 
 	resp, err := cli.ImageBuild(ctx, tarBuffer, buildOptions)

@@ -930,7 +930,7 @@ func main() {
 			if running {
 				fmt.Println("Testnet is running, not safe to build")
 			} else {
-				err := buildImages(cli, ctx)
+				err := buildImages(cli, ctx, false)
 				if err != nil {
 					fmt.Printf("failed to build images: %v\n", err)
 				}
@@ -1126,17 +1126,17 @@ func showHelp() {
 	fmt.Println("  exit						- Exit the CLI")
 }
 
-func buildImages(cli *client.Client, ctx context.Context) error {
-	log.Debug("Building go-i2p node image")
-	err := goi2pnode.BuildImage(cli, ctx)
+func buildImages(cli *client.Client, ctx context.Context, noCache bool) error {
+	log.WithField("noCache", noCache).Debug("Building go-i2p node image")
+	err := goi2pnode.BuildImage(cli, ctx, noCache)
 	if err != nil {
 		log.WithError(err).Error("Failed to build go-i2p node image")
 		return err
 	}
 	log.Debug("Successfully built go-i2p node image")
 
-	log.Debug("Building i2pd node image")
-	err = i2pd.BuildImage(cli, ctx)
+	log.WithField("noCache", noCache).Debug("Building i2pd node image")
+	err = i2pd.BuildImage(cli, ctx, noCache)
 	if err != nil {
 		log.WithError(err).Error("Failed to build i2pd node image")
 		return err
@@ -1173,7 +1173,10 @@ func rebuildImages(cli *client.Client, ctx context.Context) error {
 		log.WithError(err).Error("Failed during image removal step of rebuild")
 		return err
 	}
-	err = buildImages(cli, ctx)
+	// noCache: the go-i2p Dockerfile clones master with an unpinned `git clone`,
+	// so a cached build would reuse a stale clone layer and keep an old binary.
+	// A rebuild must bypass the layer cache to actually pick up upstream changes.
+	err = buildImages(cli, ctx, true)
 	if err != nil {
 		log.WithError(err).Error("Failed during image build step of rebuild")
 		return err

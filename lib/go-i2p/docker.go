@@ -8,12 +8,13 @@ import (
 	"go-i2p-testnet/lib/docker_control"
 )
 
-func BuildImage(cli *client.Client, ctx context.Context) error {
+func BuildImage(cli *client.Client, ctx context.Context, noCache bool) error {
 	log.WithFields(map[string]interface{}{
 		"imageName":  docker_control.GoI2PNode.ImageName,
 		"dockerfile": docker_control.GoI2PNode.DockerfileName,
+		"noCache":    noCache,
 	}).Debug("Starting Docker image build")
-	err := docker_control.BuildDockerImage(cli, ctx, docker_control.GoI2PNode.ImageName, docker_control.GoI2PNode.DockerfileName)
+	err := docker_control.BuildDockerImage(cli, ctx, docker_control.GoI2PNode.ImageName, docker_control.GoI2PNode.DockerfileName, noCache)
 	if err != nil {
 		log.WithFields(map[string]interface{}{
 			"imageName":  docker_control.GoI2PNode.ImageName,
