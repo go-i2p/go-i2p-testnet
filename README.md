@@ -209,6 +209,10 @@ one down router never delays the others) and shows:
 - `http://127.0.0.1:8765/router/<name>` — one router's peer, tunnel and
   bandwidth charts plus its latest sample and the last 60 samples.
 - `http://127.0.0.1:8765/topology` — which router is connected to which.
+- `http://127.0.0.1:8765/history` — recorded sessions: replay any session's
+  charts over a selectable time range, with CSV export (`/history.csv`).
+  Sessions are recorded as JSONL under `logs/sessions/` and reloaded on
+  start, so the dashboard survives restarts.
 - `http://127.0.0.1:8765/api/topology` — the same graph as JSON.
 - `http://127.0.0.1:8765/api/status` — JSON snapshot of everything above.
 - `http://127.0.0.1:8765/healthz` — 200 while the dashboard runs.
@@ -228,9 +232,9 @@ shown as a dash or a zero — i2pd 2.56 does not serve tunnel in/out or
 fast/high-capacity peer counts over I2PControl. Tunnel in/out are recovered
 from i2pd's own webconsole pages, which are read inside the container over the
 Docker API; fast/high-capacity peer counts have no source in this build at all,
-so they stay labelled `not served by i2pd`. History
-covers 60 samples (5 minutes at the default interval) and is in memory, so
-restarting the CLI clears it.
+so they stay labelled `not served by i2pd`. The live charts cover 60 samples
+(5 minutes at the default interval); recorded sessions under
+`logs/sessions/` keep the full history and are replayable at `/history`.
 
 **Topology.** The graph is built from what the routers themselves report:
 each i2pd router's transport session table (read inside the container via

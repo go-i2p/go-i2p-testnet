@@ -283,6 +283,18 @@ for a testnet.
 **Acceptance:** restart the CLI mid-run; charts continue across the gap with
 a visible gap marker.
 
+**Completed:** JSONL session recording is implemented
+(`lib/monitor/web/recorder.go`): every sample, network aggregate, log event
+and topology snapshot is appended to `logs/sessions/<session-id>.jsonl`,
+and `Poller.AttachRecorder` loads a previous run's records back into the
+in-memory ring so the charts continue across a restart (the file keeps the
+full history; the ring keeps the newest `history-samples`). The `/history`
+page replays a recorded session with a time-range selector (presets plus
+`?from=`/`?to=` custom windows) and `/history.csv` exports any series as
+CSV. Run metadata (go-i2p/i2pd image digests, router counts) is recorded
+per session via the `meta` record; `-session-id` resumes a specific
+session. Covered by `lib/monitor/web/phase2_test.go`.
+
 ### Phase 3 — Scenarios & comparisons *(~3-4 weeks, high-value, partly optional)*
 
 - Scripted scenario runner (non-interactive CLI commands already exist — add

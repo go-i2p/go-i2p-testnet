@@ -141,6 +141,8 @@ type Poller struct {
 	inFlight map[string]bool  // router name -> poll goroutine running
 	network  []*NetworkTotals // newest first, capped at HistorySamples
 
+	recorder *Recorder // optional: append samples/network to a session file
+
 	running bool
 	stop    chan struct{}
 	done    chan struct{}
@@ -203,6 +205,56 @@ func newStaticPoller() *Poller {
 
 // HistoryLimit exposes the configured per-router/network history cap.
 func (p *Poller) HistoryLimit() int { return p.historyLimit }
+
+// AttachRecorder wires a session recorder into the poller: every successful
+// sample and every network aggregate is appended to the session file, and
+// any history already in the recorder (a previous run of the same session)
+// is loaded into the poller's in-memory ring so the charts continue across
+// the restart. Call before Start.
+func (p *Poller) AttachRecorder(rec *Recorder) {
+	if rec == nil {
+		return
+	}
+	p.mu.Lock()
+	p.recorder = rec
+	// Load previously recorded history into the ring, oldest first. The
+	// ring itself is newest-first and capped, so only the newest
+	// historyLimit samples per router survive — the file keeps the rest.
+	for name, samples := range rec.samples {
+		if len(samples) == 0 {
+			continue
+		}
+		if len(samples) > p.historyLimit {
+			samples = samples[len(samples)-p.historyLimit:]
+		}
+		// Reverse into newest-first order.
+		hist := make([]*i2pcontrol.Sample, 0, len(samples))
+		for i := len(samples) - 1; i >= 0; i-- {
+			hist = append(hist, samples[i])
+		}
+		st, ok := p.statuses[name]
+		if !ok {
+			st = &RouterStatus{Name: name, State: StatePending}
+			p.statuses[name] = st
+		}
+		st.History = hist
+		if last := samples[len(samples)-1]; last != nil {
+			st.Sample = last
+			st.LastSeen = last.CollectedAt
+		}
+	}
+	if net := rec.NetworkHistory(); len(net) > 0 {
+		if len(net) > p.historyLimit {
+			net = net[len(net)-p.historyLimit:]
+		}
+		out := make([]*NetworkTotals, 0, len(net))
+		for i := len(net) - 1; i >= 0; i-- {
+			out = append(out, net[i])
+		}
+		p.network = out
+	}
+	p.mu.Unlock()
+}
 
 // Interval exposes the configured poll interval (advertised to the UI).
 func (p *Poller) Interval() time.Duration { return p.interval }
@@ -392,6 +444,9 @@ func (p *Poller) dispatch(ctx context.Context) {
 			cur.History = append([]*i2pcontrol.Sample{sample}, cur.History...)
 			if len(cur.History) > p.historyLimit {
 				cur.History = cur.History[:p.historyLimit]
+			}
+			if p.recorder != nil {
+				p.recorder.RecordSample(name, cur.Impl, sample)
 			}
 		}(j.name, j.cl, j.st)
 	}
@@ -598,6 +653,9 @@ func (p *Poller) recordNetworkHistory(now time.Time) {
 	p.network = append([]*NetworkTotals{totals}, p.network...)
 	if len(p.network) > p.historyLimit {
 		p.network = p.network[:p.historyLimit]
+	}
+	if p.recorder != nil {
+		p.recorder.RecordNetwork(totals)
 	}
 }
 

@@ -1,0 +1,43 @@
+{{template "head" .}}
+{{template "nav" .NavNote}}
+<h1>Session history</h1>
+<p class="note">Recorded sessions live under {{.SessionDirNote}} as JSONL files.
+Pick a session and a time range; the charts replay what was recorded, and
+the CSV export turns any series into a spreadsheet.</p>
+
+{{if .Sessions}}
+<p class="note">Sessions:
+  {{range .Sessions}}<a href="/history?session={{.}}">{{.}}</a> {{end}}
+</p>
+{{end}}
+
+{{if .HasSession}}
+<p class="note">
+  Time range:
+  {{range .RangeOpts}}<a href="/history?session={{$.SessionID}}&amp;range={{.Key}}">{{.Label}}</a>{{if not .Selected}} · {{end}}{{end}}
+  · custom: <code>?from=2026-01-02 15:00&amp;to=2026-01-02 16:00</code>
+</p>
+<p class="note">Showing {{.SessionID}} · {{.FromText}} → {{.ToText}} · {{.Samples}} samples · {{.Routers}} routers ·
+  <a href="/history.csv?session={{.SessionID}}">CSV (network)</a> ·
+  per-router CSV: <code>/history.csv?session={{.SessionID}}&amp;router=&lt;name&gt;</code></p>
+
+<div class="charts">
+  {{range .Charts}}
+  <div class="chart-box">
+    <h3>{{.Title}}</h3>
+    {{.SVG}}
+  </div>
+  {{end}}
+  {{if not .Charts}}
+  <div class="chart-empty">No samples in this time range — widen the range or pick another session.</div>
+  {{end}}
+</div>
+
+{{template "events" .}}
+{{else}}
+<p class="note">{{if .Note}}{{.Note}}{{else}}no session selected{{end}}</p>
+{{end}}
+
+<footer>go-i2p testnet · <a href="/">dashboard</a></footer>
+</body>
+</html>

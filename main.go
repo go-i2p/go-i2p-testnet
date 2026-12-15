@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -69,6 +70,8 @@ var (
 	dashDisabled       = false
 	dashPollInterval   = 5 * time.Second
 	dashHistorySamples = web.HistorySamples
+	dashRecorder       *web.Recorder
+	dashSessionID      string
 )
 
 // cliRouters snapshots the in-memory router list for the dashboard. Callers
@@ -123,6 +126,22 @@ func startDashboard(cli *client.Client, ctx context.Context, dockerDiscovery boo
 				sample.TunnelsOutbound = out
 			}
 		}, dashHistorySamples)
+
+	// Phase 2: record the session to JSONL under logs/sessions/ and load
+	// any previously recorded history for the same session so the charts
+	// continue across restarts. The session ID is derived from the start
+	// time; -session-id overrides it to resume a specific session.
+	if dashSessionID == "" {
+		dashSessionID = web.NewSessionID(time.Now())
+	}
+	rec, err := web.OpenSessionRecorder(web.SessionDir, dashSessionID, runMetadata(cli, ctx))
+	if err != nil {
+		log.WithError(err).Warn("session recording disabled: cannot open session file")
+	} else {
+		dashRecorder = rec
+		dashPoller.AttachRecorder(rec)
+		fmt.Printf("Session recording: %s (history at /history)\n", rec.Path())
+	}
 	dashPoller.Start(ctx)
 
 	// Topology is rebuilt on its own cadence from live router data, so the
@@ -141,6 +160,8 @@ func startDashboard(cli *client.Client, ctx context.Context, dockerDiscovery boo
 		Topology: dashTopology.Graph,
 		Tunnels:  dashTunnels.Rows,
 		Sessions: dashTopology.Sessions,
+		// Phase 2: the /history page replays recorded sessions.
+		SessionDir: web.SessionDir,
 		// The event timeline reads the tail of the captured log files on
 		// each page render; logMgr is nil in standalone dashboard mode.
 		Events: func() []web.Event {
@@ -192,7 +213,45 @@ func stopDashboard() {
 		dashPoller.Stop()
 		dashPoller = nil
 	}
+	if dashRecorder != nil {
+		dashRecorder.Close()
+		dashRecorder = nil
+	}
 	dashServer = nil
+}
+
+// runMetadata collects the run metadata recorded with each session: the
+// go-i2p and i2pd image IDs (so a FINDINGS.md-style report can cite exactly
+// what was running) and the router counts. Every field is best-effort — a
+// failure here must never stop the dashboard.
+func runMetadata(cli *client.Client, ctx context.Context) map[string]string {
+	meta := map[string]string{}
+	for _, node := range []docker_control.NodeType{docker_control.GoI2PNode, docker_control.I2PDNode} {
+		insp, _, err := cli.ImageInspectWithRaw(ctx, node.ImageName)
+		if err != nil || insp.ID == "" {
+			continue
+		}
+		// Image IDs look like "sha256:<hex>"; keep the digest only.
+		if _, digest, ok := strings.Cut(insp.ID, ":"); ok {
+			meta[node.ImageName+".image"] = digest
+		} else {
+			meta[node.ImageName+".image"] = insp.ID
+		}
+	}
+	mu.Lock()
+	i2pdCount, goi2pCount := 0, 0
+	for _, r := range routers {
+		switch r.Type {
+		case dashboard.ImplI2PD:
+			i2pdCount++
+		case dashboard.ImplGoI2P:
+			goi2pCount++
+		}
+	}
+	mu.Unlock()
+	meta["routers.i2pd"] = strconv.Itoa(i2pdCount)
+	meta["routers.goi2p"] = strconv.Itoa(goi2pCount)
+	return meta
 }
 
 var completer = readline.NewPrefixCompleter(
@@ -906,6 +965,8 @@ func dashboardFlags(fs *flag.FlagSet) {
 		"how often the dashboard polls every router's I2PControl interface")
 	fs.IntVar(&dashHistorySamples, "history-samples", web.HistorySamples,
 		"how many samples the dashboard keeps per router and for network charts")
+	fs.StringVar(&dashSessionID, "session-id", "",
+		"session file to record into / resume under logs/sessions (default: new session named by start time)")
 }
 
 func main() {
@@ -924,6 +985,10 @@ func main() {
 	}
 	if dashHistorySamples <= 0 {
 		fmt.Fprintln(os.Stderr, "-history-samples must be positive")
+		os.Exit(2)
+	}
+	if dashSessionID != "" && !web.SafeSessionID(dashSessionID) {
+		fmt.Fprintln(os.Stderr, "-session-id may only contain letters, digits, '-' and '_'")
 		os.Exit(2)
 	}
 

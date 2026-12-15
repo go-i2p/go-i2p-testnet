@@ -74,6 +74,9 @@ type ServerConfig struct {
 	Sessions SessionFunc
 	// Events, when set, enables the log-event timeline on / and per-router.
 	Events EventFunc
+	// SessionDir is where recorded sessions live (logs/sessions). It
+	// enables /history and /history.csv; empty disables them.
+	SessionDir string
 }
 
 // Server is the embedded dashboard web server.
@@ -134,6 +137,11 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	if cfg.Sessions != nil {
 		mux.HandleFunc("/transports", s.handleTransports)
 		mux.HandleFunc("/api/transports", s.handleAPITransports)
+	}
+	if cfg.SessionDir != "" {
+		mux.HandleFunc("/history", s.handleHistory)
+		mux.HandleFunc("/history.csv", s.handleHistoryCSV)
+		mux.HandleFunc("/api/history", s.handleAPIHistory)
 	}
 	s.mux = mux
 	s.httpc = &http.Server{
