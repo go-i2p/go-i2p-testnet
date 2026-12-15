@@ -46,11 +46,12 @@ type Router struct {
 var (
 	running = false
 	// Track created routers, containers and volumes for cleanup
-	routers           []Router
-	createdContainers []string
-	createdVolumes    []string
-	sharedVolumeName  string
-	mu                sync.Mutex // To protect access to the slices
+	routers             []Router
+	createdContainers   []string
+	createdVolumes      []string
+	sharedVolumeName    string
+	nextRouterIDCounter int
+	mu                  sync.Mutex // To protect access to the slices
 	log               = logger.GetTestnetLogger()
 	logMgr            *monitor.LogManager
 
@@ -275,6 +276,14 @@ func cleanup(cli *client.Client, ctx context.Context, createdContainers, created
 	}
 }
 
+// nextRouterID returns a monotonically increasing router ID. Deriving the ID
+// from len(routers) would reuse an ID (and its volume name) after a failed
+// add, so a counter is used instead. Callers must hold mu.
+func nextRouterID() int {
+	nextRouterIDCounter++
+	return nextRouterIDCounter
+}
+
 // addCreated is the single tracking point for new routers.
 // Callers must hold mu.
 func addCreated(r Router) {
@@ -308,7 +317,9 @@ func start(cli *client.Client, ctx context.Context) {
 	if err != nil {
 		log.Fatalf("error creating shared volume: %v", err)
 	}
+	mu.Lock()
 	createdVolumes = append(createdVolumes, sharedVolumeName)
+	mu.Unlock()
 	running = true
 	log.WithField("volumeName", sharedVolumeName).Debug("Successfully created shared volume")
 }
@@ -387,6 +398,10 @@ func usage(cli *client.Client, ctx context.Context) {
 					log.WithError(err).Error("Failed to decode container stats")
 					continue
 				}
+				if v == nil {
+					log.WithField("containerID", c.ID).Error("Empty container stats response")
+					continue
+				}
 
 				// Calculate memory usage in MB
 				memUsageMB := float64(v.MemoryStats.Usage) / 1024 / 1024 // Convert to MB
@@ -433,15 +448,15 @@ func resolveFloodfillMode(parts []string) (bool, error) {
 func addGOI2PRouter(cli *client.Client, ctx context.Context, floodfillMode bool) error {
 	mu.Lock()
 	defer mu.Unlock()
-	routerID := len(routers) + 1
+	routerID := nextRouterID()
 
 	log.WithField("routerID", routerID).Debug("Adding new go-i2p router")
 
 	// Calculate next IP
 	incr := routerID + 1
-	if incr == 256 {
-		log.Error("Maximum number of nodes reached (255)")
-		return fmt.Errorf("too many nodes! (255)")
+	if incr > 255 {
+		log.Error("Maximum number of nodes reached (254)")
+		return fmt.Errorf("too many nodes! (254)")
 	}
 	nextIP := fmt.Sprintf("172.28.0.%d", incr)
 
@@ -481,15 +496,15 @@ func addGOI2PRouter(cli *client.Client, ctx context.Context, floodfillMode bool)
 func addI2PDRouter(cli *client.Client, ctx context.Context, floodfillMode bool) error {
 	mu.Lock()
 	defer mu.Unlock()
-	routerID := len(routers) + 1
+	routerID := nextRouterID()
 
 	log.WithField("routerID", routerID).Debug("Adding new i2pd router")
 
 	// Calculate next IP
 	incr := routerID + 1
-	if incr == 256 {
-		log.Error("Maximum number of nodes reached (255)")
-		return fmt.Errorf("too many nodes! (255)")
+	if incr > 255 {
+		log.Error("Maximum number of nodes reached (254)")
+		return fmt.Errorf("too many nodes! (254)")
 	}
 	nextIP := fmt.Sprintf("172.28.0.%d", incr)
 
@@ -561,14 +576,14 @@ func addI2PDRouter(cli *client.Client, ctx context.Context, floodfillMode bool) 
 func addI2PJavaRouter(cli *client.Client, ctx context.Context, floodfillMode bool) error {
 	mu.Lock()
 	defer mu.Unlock()
-	routerID := len(routers) + 1
+	routerID := nextRouterID()
 
 	log.WithField("routerID", routerID).Debug("Adding new Java I2P router")
 
 	incr := routerID + 1
-	if incr == 256 {
-		log.Error("Maximum number of nodes reached (255)")
-		return fmt.Errorf("too many nodes! (255)")
+	if incr > 255 {
+		log.Error("Maximum number of nodes reached (254)")
+		return fmt.Errorf("too many nodes! (254)")
 	}
 	nextIP := fmt.Sprintf("172.28.0.%d", incr)
 

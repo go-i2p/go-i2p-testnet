@@ -177,10 +177,16 @@ func imageExists(cli *client.Client, ctx context.Context, imageName string) (boo
 	return false, nil
 }
 
-// streamDockerOutput reads the Docker build output and prints it in a clean format
+// streamDockerOutput reads the Docker build output and prints it in a clean format.
+// It returns an error when the build stream reported an error message, because
+// the ImageBuild HTTP call itself succeeds (200) even when the build fails.
 func streamDockerOutput(reader io.Reader) error {
 	scanner := bufio.NewScanner(reader)
+	// Docker build stream lines can exceed the 64 KiB default (large layer
+	// exports, long error payloads); raise the limit like the log manager does.
+	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 
+	buildFailed := false
 	for scanner.Scan() {
 		line := scanner.Text()
 		var msg DockerMessage
@@ -194,6 +200,7 @@ func streamDockerOutput(reader io.Reader) error {
 		// Handle different types of messages
 		switch {
 		case msg.Error != "":
+			buildFailed = true
 			log.Errorf("Docker build error: %s", msg.Error)
 		case msg.Aux.ID != "":
 			log.Infof("Image ID: %s", msg.Aux.ID)
@@ -211,6 +218,9 @@ func streamDockerOutput(reader io.Reader) error {
 
 	if err := scanner.Err(); err != nil {
 		return fmt.Errorf("error reading docker output: %v", err)
+	}
+	if buildFailed {
+		return fmt.Errorf("docker build reported an error")
 	}
 
 	return nil

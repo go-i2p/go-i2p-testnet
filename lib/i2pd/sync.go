@@ -5,11 +5,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"os"
+	"time"
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/client"
+	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/sirupsen/logrus"
 )
 
@@ -29,7 +30,7 @@ func SyncNetDbToShared(cli *client.Client, ctx context.Context, containerID, vol
 	helperContainerName := fmt.Sprintf("helper-container-%s", containerID[:12])
 	helperConfig := &container.Config{
 		Image: "alpine",
-		Cmd:   []string{"sleep", "60"},
+		Cmd:   []string{"sleep", "600"},
 	}
 
 	hostConfig := container.HostConfig{
@@ -111,11 +112,12 @@ func SyncSharedToNetDb(cli *client.Client, ctx context.Context, containerID, vol
 	// Define the destination path inside the target container
 	destinationPath := I2PDDataDir + "/netDb"
 
-	// Create a temporary helper container with the shared volume mounted
-	helperContainerName := "helper-container"
+	// Create a temporary helper container with the shared volume mounted.
+	// The name is unique per call so concurrent syncs cannot collide.
+	helperContainerName := fmt.Sprintf("helper-container-%d", time.Now().UnixNano())
 	helperConfig := &container.Config{
 		Image: "alpine",
-		Cmd:   []string{"sleep", "60"},
+		Cmd:   []string{"sleep", "600"},
 	}
 	hostConfig := &container.HostConfig{
 		Binds: []string{
@@ -207,7 +209,7 @@ func SyncRouterInfoToNetDb(cli *client.Client, ctx context.Context, containerID,
 	helperContainerName := fmt.Sprintf("helper-container-%s", containerID[:12])
 	helperConfig := &container.Config{
 		Image: "alpine",
-		Cmd:   []string{"sleep", "60"},
+		Cmd:   []string{"sleep", "600"},
 	}
 	hostConfig := &container.HostConfig{
 		Binds: []string{
@@ -275,7 +277,10 @@ func SyncRouterInfoToNetDb(cli *client.Client, ctx context.Context, containerID,
 		return fmt.Errorf("error attaching to exec: %v", err)
 	}
 	defer respAttach.Close()
-	io.Copy(os.Stdout, respAttach.Reader)
+	// The stream is multiplexed (non-TTY container): demux before printing.
+	if _, err := stdcopy.StdCopy(os.Stdout, os.Stderr, respAttach.Reader); err != nil {
+		log.WithError(err).Debug("error reading listing output")
+	}
 
 	fmt.Printf("Successfully synced RouterInfo to %s\n", targetDir)
 	// Now rsync
@@ -296,6 +301,18 @@ func SyncRouterInfoToNetDb(cli *client.Client, ctx context.Context, containerID,
 		return fmt.Errorf("error attaching to exec for rsync: %v", err)
 	}
 	defer execResp.Close()
-	io.Copy(os.Stdout, execResp.Reader)
+	if _, err := stdcopy.StdCopy(os.Stdout, os.Stderr, execResp.Reader); err != nil {
+		log.WithError(err).Debug("error reading rsync output")
+	}
+
+	// Verify the rsync actually succeeded: a non-zero exit code must not be
+	// reported as a successful sync.
+	inspect, err := cli.ContainerExecInspect(ctx, execIDResp.ID)
+	if err != nil {
+		return fmt.Errorf("error inspecting rsync exec: %v", err)
+	}
+	if inspect.ExitCode != 0 {
+		return fmt.Errorf("rsync of shared netDb into container exited with code %d", inspect.ExitCode)
+	}
 	return nil
 }

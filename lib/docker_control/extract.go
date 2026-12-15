@@ -11,7 +11,9 @@ import (
 	"github.com/docker/docker/client"
 )
 
-// ReadFileFromContainer reads a file from inside a container and returns its contents
+// ReadFileFromContainer reads a file from inside a container and returns its contents.
+// CopyFromContainer returns a tar stream, so the single entry is extracted here
+// rather than returning the raw archive bytes.
 func ReadFileFromContainer(cli *client.Client, ctx context.Context, containerID, filePath string) (string, error) {
 	// Create a reader for the file content
 	reader, stat, err := cli.CopyFromContainer(ctx, containerID, filePath)
@@ -25,8 +27,21 @@ func ReadFileFromContainer(cli *client.Client, ctx context.Context, containerID,
 		return "", fmt.Errorf("requested path is not a regular file")
 	}
 
+	// Extract the file from the tar stream CopyFromContainer produced.
+	tarReader := tar.NewReader(reader)
+	header, err := tarReader.Next()
+	if err == io.EOF {
+		return "", fmt.Errorf("file %s not found in the tar archive", filePath)
+	}
+	if err != nil {
+		return "", fmt.Errorf("error reading tar archive: %v", err)
+	}
+	if header.Typeflag != tar.TypeReg {
+		return "", fmt.Errorf("requested path is not a regular file")
+	}
+
 	// Read all content
-	content, err := io.ReadAll(reader)
+	content, err := io.ReadAll(tarReader)
 	if err != nil {
 		return "", fmt.Errorf("error reading file content: %v", err)
 	}
@@ -36,7 +51,7 @@ func ReadFileFromContainer(cli *client.Client, ctx context.Context, containerID,
 
 	log.WithField("content_length", contentStrLen).Info("File content length")
 
-	return contentStr, nil // Returns a tar archive?
+	return contentStr, nil
 }
 
 func ReadFileFromContainerUnarchive(cli *client.Client, ctx context.Context, containerID, filePath string) (string, error) {
