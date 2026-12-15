@@ -66,6 +66,8 @@ var (
 	dashBindAddr       = "127.0.0.1:8765"
 	dashInsecureTLS    = false
 	dashDisabled       = false
+	dashPollInterval   = 5 * time.Second
+	dashHistorySamples = web.HistorySamples
 )
 
 // cliRouters snapshots the in-memory router list for the dashboard. Callers
@@ -107,7 +109,7 @@ func startDashboard(cli *client.Client, ctx context.Context, dockerDiscovery boo
 	// that I2PControl does not serve. The same collector is reused by the
 	// topology service.
 	dashCollector = dashboard.NewCollector(cli)
-	dashPoller = web.NewPollerWithEnrich(5*time.Second, 5*time.Second, src.Targets,
+	dashPoller = web.NewPollerWithHistory(dashPollInterval, dashPollInterval, src.Targets,
 		func(ctx context.Context, st *web.RouterStatus, sample *i2pcontrol.Sample) {
 			if st.Impl != dashboard.ImplI2PD {
 				return
@@ -119,7 +121,7 @@ func startDashboard(cli *client.Client, ctx context.Context, dockerDiscovery boo
 			if out != nil {
 				sample.TunnelsOutbound = out
 			}
-		})
+		}, dashHistorySamples)
 	dashPoller.Start(ctx)
 
 	// Topology is rebuilt on its own cadence from live router data, so the
@@ -880,6 +882,10 @@ func dashboardFlags(fs *flag.FlagSet) {
 		"do not start the status dashboard with the testnet")
 	fs.BoolVar(&dashInsecureTLS, "insecure-tls", false,
 		"skip TLS verification for i2pd I2PControl (explicit opt-in; warns)")
+	fs.DurationVar(&dashPollInterval, "poll-interval", 5*time.Second,
+		"how often the dashboard polls every router's I2PControl interface")
+	fs.IntVar(&dashHistorySamples, "history-samples", web.HistorySamples,
+		"how many samples the dashboard keeps per router and for network charts")
 }
 
 func main() {
@@ -890,6 +896,16 @@ func main() {
 	standalone := fs.Bool("dashboard", false,
 		"run only the dashboard against the currently running testnet (discovered from Docker)")
 	fs.Parse(os.Args[1:])
+
+	// Validate dashboard tuning flags before anything starts.
+	if dashPollInterval <= 0 {
+		fmt.Fprintln(os.Stderr, "-poll-interval must be positive")
+		os.Exit(2)
+	}
+	if dashHistorySamples <= 0 {
+		fmt.Fprintln(os.Stderr, "-history-samples must be positive")
+		os.Exit(2)
+	}
 
 	// Initialize Docker client
 	log.Debug("Initializing Docker client")

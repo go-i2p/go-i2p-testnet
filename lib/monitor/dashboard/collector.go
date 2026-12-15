@@ -248,7 +248,14 @@ func stateForName(statuses []*web.RouterStatus, name string) string {
 // Build collects and builds in one step, attaching collection warnings so an
 // operator can tell "no edges" apart from "edges could not be read".
 func (c *Collector) Build(ctx context.Context, statuses []*web.RouterStatus) *topology.Graph {
-	in := c.Inputs(ctx, statuses)
+	return c.BuildFrom(c.Inputs(ctx, statuses), statuses)
+}
+
+// BuildFrom builds a graph from already-collected inputs and attaches the
+// collection warnings. Split out from Build so the topology service can keep
+// the raw session table from the same collection pass it builds the graph
+// from, without collecting twice.
+func (c *Collector) BuildFrom(in topology.BuildInput, statuses []*web.RouterStatus) *topology.Graph {
 	g := topology.Build(in)
 	if len(in.Nodes) == 0 {
 		g.Warnings = append(g.Warnings, "no routers in the roster yet")

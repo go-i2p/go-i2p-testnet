@@ -37,7 +37,7 @@ func sample() *i2pcontrol.Sample {
 }
 
 func staticPoller(statuses ...*RouterStatus) *Poller {
-	p := NewPoller(time.Hour, time.Second, nil)
+	p := newStaticPoller()
 	for _, st := range statuses {
 		p.statuses[st.Name] = st
 	}

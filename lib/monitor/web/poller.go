@@ -47,7 +47,9 @@ const (
 	ReasonInternal    = "internal"    // client setup or unexpected failure
 )
 
-// HistorySamples is how many samples the detail page keeps and shows.
+// HistorySamples is the default number of samples the detail page keeps and
+// shows. The effective limit is per-poller and configurable (see Poller's
+// historyLimit and NewPollerWithHistory).
 const HistorySamples = 60
 
 // StaleIntervals is how many missed poll intervals make a previously good
@@ -127,10 +129,11 @@ type NetworkTotals struct {
 // Poller polls every router concurrently on a fixed interval and keeps the
 // last HistorySamples samples per router in memory.
 type Poller struct {
-	interval time.Duration
-	timeout  time.Duration
-	source   SourceFunc
-	enrich   EnrichFunc // optional: augments samples with non-I2PControl data
+	interval     time.Duration
+	timeout      time.Duration
+	source       SourceFunc
+	enrich       EnrichFunc // optional: augments samples with non-I2PControl data
+	historyLimit int        // per-router and network history cap; default HistorySamples
 
 	mu       sync.RWMutex
 	statuses map[string]*RouterStatus
@@ -155,23 +158,51 @@ func NewPoller(interval, timeout time.Duration, source SourceFunc) *Poller {
 // callback that augments samples with data the control endpoint does not
 // serve (e.g. i2pd webconsole tunnel counts).
 func NewPollerWithEnrich(interval, timeout time.Duration, source SourceFunc, enrich EnrichFunc) *Poller {
+	return NewPollerWithHistory(interval, timeout, source, enrich, 0)
+}
+
+// NewPollerWithHistory is like NewPollerWithEnrich but lets the caller set
+// how many samples are kept per router and for the network aggregate.
+// historyLimit <= 0 selects the default (HistorySamples).
+func NewPollerWithHistory(interval, timeout time.Duration, source SourceFunc, enrich EnrichFunc, historyLimit int) *Poller {
 	if interval <= 0 {
 		interval = 5 * time.Second
 	}
 	if timeout <= 0 {
 		timeout = i2pcontrol.DefaultTimeout
 	}
+	if historyLimit <= 0 {
+		historyLimit = HistorySamples
+	}
 	return &Poller{
-		interval: interval,
-		timeout:  timeout,
-		source:   source,
-		enrich:   enrich,
-		statuses: map[string]*RouterStatus{},
-		clients:  map[string]*i2pcontrol.Client{},
-		inFlight: map[string]bool{},
-		network:  []*NetworkTotals{},
+		interval:     interval,
+		timeout:      timeout,
+		source:       source,
+		enrich:       enrich,
+		historyLimit: historyLimit,
+		statuses:     map[string]*RouterStatus{},
+		clients:      map[string]*i2pcontrol.Client{},
+		inFlight:     map[string]bool{},
+		network:      []*NetworkTotals{},
 	}
 }
+
+// newStaticPoller builds a poller for tests that inject statuses directly;
+// it must set historyLimit explicitly because it bypasses the constructors.
+func newStaticPoller() *Poller {
+	return &Poller{
+		interval:     time.Hour,
+		timeout:      i2pcontrol.DefaultTimeout,
+		historyLimit: HistorySamples,
+		statuses:     map[string]*RouterStatus{},
+		clients:      map[string]*i2pcontrol.Client{},
+		inFlight:     map[string]bool{},
+		network:      []*NetworkTotals{},
+	}
+}
+
+// HistoryLimit exposes the configured per-router/network history cap.
+func (p *Poller) HistoryLimit() int { return p.historyLimit }
 
 // Interval exposes the configured poll interval (advertised to the UI).
 func (p *Poller) Interval() time.Duration { return p.interval }
@@ -359,8 +390,8 @@ func (p *Poller) dispatch(ctx context.Context) {
 			cur.StaleSince = time.Time{}
 			cur.State = StateUp
 			cur.History = append([]*i2pcontrol.Sample{sample}, cur.History...)
-			if len(cur.History) > HistorySamples {
-				cur.History = cur.History[:HistorySamples]
+			if len(cur.History) > p.historyLimit {
+				cur.History = cur.History[:p.historyLimit]
 			}
 		}(j.name, j.cl, j.st)
 	}
@@ -565,8 +596,8 @@ func (p *Poller) NetworkHistory() []*NetworkTotals {
 func (p *Poller) recordNetworkHistory(now time.Time) {
 	totals := p.aggregateLocked(now)
 	p.network = append([]*NetworkTotals{totals}, p.network...)
-	if len(p.network) > HistorySamples {
-		p.network = p.network[:HistorySamples]
+	if len(p.network) > p.historyLimit {
+		p.network = p.network[:p.historyLimit]
 	}
 }
 

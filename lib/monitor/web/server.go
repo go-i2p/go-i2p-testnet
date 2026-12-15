@@ -28,6 +28,27 @@ var templateFS embed.FS
 // data.
 type TopologyFunc func(ctx context.Context) *topology.Graph
 
+// TunnelRow is one tunnel from i2pd's webconsole tunnels page, display-ready.
+type TunnelRow struct {
+	Router   string
+	Direction string // inbound | outbound
+	Hash     string
+	Status   string // established | building | expiring | failed | ...
+	Bytes    string
+}
+
+// TunnelFunc returns the per-tunnel rows the last collection observed, plus
+// when they were collected. The server takes it as a function so the web
+// layer stays free of Docker; nil disables the /tunnels page.
+type TunnelFunc func() (rows []TunnelRow, at time.Time)
+
+// SessionFunc returns the raw transport-session table the last topology
+// refresh observed, plus when it was collected. nil disables /transports.
+type SessionFunc func() ([]topology.Session, time.Time)
+
+// EventFunc returns the structured log-event timeline. nil disables it.
+type EventFunc func() []Event
+
 // ServerConfig configures the dashboard HTTP server.
 type ServerConfig struct {
 	// BindAddr defaults to "127.0.0.1:8765" — the dashboard binds to
@@ -45,6 +66,14 @@ type ServerConfig struct {
 	// refused", which is true but not actionable. It must be cheap and must
 	// not block: it is called while a page renders.
 	Diagnose func(name string) string
+	// Tunnels, when set, enables /tunnels and /api/tunnels: per-tunnel rows
+	// scraped from i2pd's webconsole (I2PControl serves only counts).
+	Tunnels TunnelFunc
+	// Sessions, when set, enables /transports and /api/transports: the raw
+	// transport-session table the topology graph's observed edges come from.
+	Sessions SessionFunc
+	// Events, when set, enables the log-event timeline on / and per-router.
+	Events EventFunc
 }
 
 // Server is the embedded dashboard web server.
@@ -97,6 +126,14 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			json.NewEncoder(w).Encode(map[string]string{"error": "topology collection is not configured"})
 		})
+	}
+	if cfg.Tunnels != nil {
+		mux.HandleFunc("/tunnels", s.handleTunnels)
+		mux.HandleFunc("/api/tunnels", s.handleAPITunnels)
+	}
+	if cfg.Sessions != nil {
+		mux.HandleFunc("/transports", s.handleTransports)
+		mux.HandleFunc("/api/transports", s.handleAPITransports)
 	}
 	s.mux = mux
 	s.httpc = &http.Server{
@@ -496,6 +533,7 @@ type routerView struct {
 	NowText     string
 	ChartWindow string
 	Samples     int
+	Events      []EventRow
 }
 
 type indexView struct {
@@ -515,6 +553,7 @@ type indexView struct {
 	Charts                          []Chart
 	ChartWindow                     string
 	HasTopology                     bool
+	Events                          []EventRow
 	FilterKey                       string // "state" or "impl", empty means no filter
 	FilterValue                     string // the value to match
 	FilterLabel                     string // human-readable label for the active filter
@@ -579,8 +618,9 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		Network:     net,
 		NetworkText: networkSummary(net),
 		Charts:      networkCharts(st.NetworkHistory()),
-		ChartWindow: window(s.cfg.PollInterval, HistorySamples),
+		ChartWindow: window(s.cfg.PollInterval, s.cfg.Poller.HistoryLimit()),
 		HasTopology: s.cfg.Topology != nil,
+		Events:      s.eventTimeline(""),
 		FilterKey:   filterKey,
 		FilterValue: filterValue,
 		FilterLabel: filterLabel,
@@ -877,8 +917,9 @@ func (s *Server) handleRouter(w http.ResponseWriter, r *http.Request) {
 		Charts:      routerCharts(st),
 		RefreshSecs: int(s.cfg.PollInterval / time.Second),
 		NowText:     formatClockFull(time.Now()),
-		ChartWindow: window(s.cfg.PollInterval, HistorySamples),
+		ChartWindow: window(s.cfg.PollInterval, s.cfg.Poller.HistoryLimit()),
 		Samples:     len(st.History),
+		Events:      s.eventTimeline(st.Name),
 	}
 	for _, samp := range st.History {
 		view.History = append(view.History, sampleRow(samp))
@@ -990,7 +1031,7 @@ func (s *Server) handleAPIStatus(w http.ResponseWriter, r *http.Request) {
 	var resp apiStatus
 	resp.GeneratedAt = time.Now().UTC().Format(time.RFC3339)
 	resp.RefreshSecs = int(s.cfg.PollInterval / time.Second)
-	resp.HistoryMax = HistorySamples
+	resp.HistoryMax = s.cfg.Poller.HistoryLimit()
 	if s.cfg.Topology != nil {
 		resp.TopologyURL = "/topology"
 	}

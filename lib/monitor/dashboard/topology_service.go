@@ -42,6 +42,11 @@ type TopologyService struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
 	running bool
+
+	// sessions is the raw transport-session table from the last refresh,
+	// kept so the /transports page can show it without re-collecting.
+	sessions   []topology.Session
+	sessionsAt time.Time
 }
 
 // NewTopologyService wires a service to a poller for the router roster.
@@ -103,10 +108,13 @@ func (t *TopologyService) refresh(ctx context.Context) {
 	defer cancel()
 
 	statuses := t.poller.Snapshot()
-	g := t.collector.Build(cctx, statuses)
+	in := t.collector.Inputs(cctx, statuses)
+	g := t.collector.BuildFrom(in, statuses)
 
 	t.mu.Lock()
 	t.graph = g
+	t.sessions = append([]topology.Session(nil), in.Sessions...)
+	t.sessionsAt = time.Now()
 	t.runs++
 	if cctx.Err() != nil {
 		t.errs = []string{"topology refresh did not finish before its deadline; the graph shown is the last complete one"}
@@ -114,6 +122,18 @@ func (t *TopologyService) refresh(ctx context.Context) {
 		t.errs = nil
 	}
 	t.mu.Unlock()
+}
+
+// Sessions returns the transport sessions the last refresh observed, newest
+// collection first, plus when they were collected. Sessions are the raw
+// per-router transport table (the same data the graph's observed edges come
+// from); the /transports page shows them as a table instead of only as graph
+// edges.
+func (t *TopologyService) Sessions() ([]topology.Session, time.Time) {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	out := append([]topology.Session(nil), t.sessions...)
+	return out, t.sessionsAt
 }
 
 // Graph returns the cached graph. It never blocks on collection, and returns
