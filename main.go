@@ -292,6 +292,7 @@ var completer = readline.NewPrefixCompleter(
 			return logMgr.Names()
 		}),
 	),
+	readline.PcItem("run"),
 	readline.PcItem("exit"),
 )
 
@@ -976,6 +977,8 @@ func main() {
 	dashboardFlags(fs)
 	standalone := fs.Bool("dashboard", false,
 		"run only the dashboard against the currently running testnet (discovered from Docker)")
+	script := fs.String("script", "",
+		"run a scenario script (one CLI command per line) non-interactively, then exit")
 	fs.Parse(os.Args[1:])
 
 	// Validate dashboard tuning flags before anything starts.
@@ -1031,6 +1034,24 @@ func main() {
 		fmt.Println("press Ctrl-C to stop")
 		<-sigCtx.Done()
 		stopDashboard()
+		return
+	}
+
+	// Scenario mode: run a scripted scenario non-interactively, then exit.
+	// The same lifecycle functions the interactive loop uses are invoked, so
+	// a scenario produces exactly the same containers, logs and session
+	// recording as typing the commands by hand.
+	if *script != "" {
+		if err := runScenario(cli, ctx, *script); err != nil {
+			log.WithError(err).Error("scenario failed")
+		}
+		if running {
+			stopScenarioTestnet(cli, ctx)
+		}
+		stopDashboard()
+		if err != nil {
+			os.Exit(1)
+		}
 		return
 	}
 
@@ -1237,6 +1258,23 @@ func main() {
 				continue
 			}
 			streamLogs(rl, parts[1])
+		case "run":
+			// Phase 3: run a scenario script non-interactively.
+			if len(parts) < 2 {
+				fmt.Println("Usage: run <scenario-file>")
+				continue
+			}
+			if running {
+				fmt.Println("Testnet is already running; stop it before running a scenario")
+				continue
+			}
+			if err := runScenario(cli, ctx, parts[1]); err != nil {
+				fmt.Printf("scenario failed: %v\n", err)
+			}
+			if running {
+				stopScenarioTestnet(cli, ctx)
+			}
+			stopDashboard()
 		case "exit":
 			fmt.Println("Exiting...")
 			stopDashboard()
@@ -1344,6 +1382,7 @@ func showHelp() {
 	fmt.Println("  verify_netdb					- Show RouterInfo counts per router and in the shared volume")
 	fmt.Println("  peers						- Show established transport sessions and traffic counters per router")
 	fmt.Println("  logs [all|<router-name>]			- Stream router logs side-by-side (also written to ./logs/*.log)")
+	fmt.Println("  run <scenario-file>				- Run a scripted scenario non-interactively (see scenarios/)")
 	fmt.Println("  exit						- Exit the CLI")
 }
 

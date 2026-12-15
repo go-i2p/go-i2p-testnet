@@ -1,0 +1,48 @@
+{{template "head" .}}
+{{template "nav" .NavNote}}
+<h1>Session comparison</h1>
+<p class="note">Compare two recorded sessions (e.g. before/after a go-i2p
+commit). Series are aligned by each session's own start time, so runs of
+different lengths stay comparable. Sessions live under {{.SessionDirNote}}.</p>
+
+{{if .Sessions}}
+<p class="note">Sessions:
+  {{range .Sessions}}<a href="/compare?a={{.}}&amp;b={{$.SessionB}}">{{.}}</a> {{end}}
+</p>
+{{end}}
+
+{{if .HasComparison}}
+<p class="note">Comparing <b>{{.SessionA}}</b> (A) against <b>{{.SessionB}}</b> (B).
+Delta = mean(B) − mean(A).</p>
+
+<div class="charts">
+  {{range .Charts}}
+  <div class="chart-box">
+    <h3>{{.Title}}</h3>
+    {{.SVG}}
+  </div>
+  {{end}}
+</div>
+
+<h2>Diff</h2>
+<table>
+  <thead>
+    <tr><th>Series</th>
+        <th class="num">A min</th><th class="num">A mean</th><th class="num">A max</th>
+        <th class="num">B min</th><th class="num">B mean</th><th class="num">B max</th>
+        <th class="num">Δ mean</th></tr>
+  </thead>
+  <tbody>
+  {{range .Rows}}
+    <tr>
+      <td>{{.Series}}</td>
+      <td class="num">{{.MinA}}</td><td class="num">{{.MeanA}}</td><td class="num">{{.MaxA}}</td>
+      <td class="num">{{.MinB}}</td><td class="num">{{.MeanB}}</td><td class="num">{{.MaxB}}</td>
+      <td class="num">{{.DeltaMean}}</td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="note">{{if .Note}}{{.Note}}{{else}}no comparison yet{{end}}</p>
+{{end}}

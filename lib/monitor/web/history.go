@@ -305,8 +305,10 @@ func (s *Server) handleHistoryCSV(w http.ResponseWriter, r *http.Request) {
 	defer cw.Flush()
 
 	if scope == "" || scope == "network" {
-		cw.Write([]string{"collected_at", "routers", "up", "known_peers", "active_peers",
-			"tunnels_inbound", "tunnels_outbound", "tunnels_participating", "bw_inbound_1s", "bw_outbound_1s"})
+		cw.Write([]string{
+			"collected_at", "routers", "up", "known_peers", "active_peers",
+			"tunnels_inbound", "tunnels_outbound", "tunnels_participating", "bw_inbound_1s", "bw_outbound_1s",
+		})
 		for _, n := range rec.NetworkHistory() {
 			if !inRange(n.CollectedAt, from, to) {
 				continue
@@ -325,9 +327,11 @@ func (s *Server) handleHistoryCSV(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad router name", http.StatusBadRequest)
 		return
 	}
-	cw.Write([]string{"collected_at", "uptime_ms", "version", "status", "net_status",
+	cw.Write([]string{
+		"collected_at", "uptime_ms", "version", "status", "net_status",
 		"tunnels_inbound", "tunnels_outbound", "tunnels_participating",
-		"bw_inbound_1s", "bw_outbound_1s", "known_peers", "active_peers"})
+		"bw_inbound_1s", "bw_outbound_1s", "known_peers", "active_peers",
+	})
 	for _, samp := range rec.History(scope) {
 		if !inRange(samp.CollectedAt, from, to) {
 			continue

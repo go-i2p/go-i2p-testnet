@@ -141,6 +141,9 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	if cfg.SessionDir != "" {
 		mux.HandleFunc("/history", s.handleHistory)
 		mux.HandleFunc("/history.csv", s.handleHistoryCSV)
+		// Phase 3: compare two recorded sessions (before/after a change).
+		mux.HandleFunc("/compare", s.handleCompare)
+		mux.HandleFunc("/api/compare", s.handleAPICompare)
 		mux.HandleFunc("/api/history", s.handleAPIHistory)
 	}
 	s.mux = mux
