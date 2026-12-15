@@ -52,8 +52,8 @@ var (
 	sharedVolumeName    string
 	nextRouterIDCounter int
 	mu                  sync.Mutex // To protect access to the slices
-	log               = logger.GetTestnetLogger()
-	logMgr            *monitor.LogManager
+	log                 = logger.GetTestnetLogger()
+	logMgr              *monitor.LogManager
 
 	// Dashboard state: one embedded web server polling every router's
 	// I2PControl interface. Started with "start", stopped with "stop"/"exit".

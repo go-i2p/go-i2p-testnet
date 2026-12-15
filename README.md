@@ -194,8 +194,10 @@ This is separate from router logs, which are always captured to `./logs/`.
 ## Status dashboard
 
 `start` also boots a self-contained monitoring dashboard in the same
-process (stdlib only: no external web server, database, CDN, or frontend
-framework, no JavaScript; history is in memory). It polls every router's
+process (the web/topology/i2pcontrol layers are stdlib only — no external
+web server, database, CDN, or frontend framework, no JavaScript; the
+orchestration layer uses the Docker SDK; history is in memory). It polls
+every router's
 I2PControl interface concurrently (5 s interval, ~5 s per-router timeout —
 one down router never delays the others) and shows:
 

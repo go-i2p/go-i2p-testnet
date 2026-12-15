@@ -215,7 +215,7 @@ plain-language diagnosis pattern already proven for `not-serving`.
 
 ## 5. Phased roadmap
 
-### Phase 0 — Foundations & safety net *(~1 week, essential)*
+### Phase 0 — Foundations & safety net *(~1 week, essential)* — ✅ DONE
 
 **Goals:** stop regressions before building on the dashboard.
 
@@ -229,6 +229,13 @@ plain-language diagnosis pattern already proven for `not-serving`.
 
 **Acceptance:** CI green on `experimental`; docs match code.
 **Dependencies:** none. **Risks:** none material.
+
+**Completed:** CI added (`.github/workflows/ci.yml`: build, vet, gofmt,
+`go test ./...`, `go test -race ./lib/monitor/...`); the B-1 reappear path is
+covered by `TestPollerRepolledAfterReappearingUnchanged`
+([poller_test.go](./lib/monitor/web/poller_test.go)); the six audit §4
+doc/code mismatches are reconciled in README.md and
+`docs/monitoring-{discovery,verification}.md`.
 
 ### Phase 1 — Deeper data from sources already in hand *(~2-3 weeks, essential)*
 

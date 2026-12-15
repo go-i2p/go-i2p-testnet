@@ -162,7 +162,8 @@ Verified on this machine: the Docker host gets a route to the bridge
 container IPs on an `Internal: true` network (probed with `nc` and python
 sockets). So the dashboard can run on the host and dial
 `https://172.28.0.N:7650/` — no port publishing, no sidecar container, one
-process, stdlib only.
+process, stdlib only for the web/topology/i2pcontrol layers (the
+orchestration layer uses the Docker SDK).
 
 ## Integration point
 

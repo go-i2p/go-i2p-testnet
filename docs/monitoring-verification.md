@@ -192,6 +192,13 @@ Red within one poll interval (≤ ~10 s, the requirement is two intervals);
 recovery on the next successful poll. The other routers stayed `up` the
 whole time (one down router does not affect the rest).
 
+**Note (audit §4 item 1):** the `docker start` -> `up` recovery above was
+observed in CLI (`start`) mode. In standalone (`-dashboard`) mode the same
+sequence initially stayed `down` indefinitely due to audit bug B-1 (the
+poller's config-fingerprint guard blocked re-polling a reappeared router).
+B-1 is now fixed (see below) and the recovery was re-verified live in
+standalone mode.
+
 **Regression found and fixed (audit B-1).** The recovery half of that test was
 later broken by the change that keeps stopped containers in the roster: the
 poller closed a vanished router's client but left its config fingerprint set,
@@ -304,6 +311,12 @@ SVG. `warnings` was empty when all routers were reachable.
   router correctly **demoted to inferred** (its peers still store its
   RouterInfo, but no session can exist), and the warning
   `router-i2pd-1 is not running, so its sessions are not in this graph`.
+
+**Note (audit §4 item 3):** the topology demotion + warning above was
+observed live for a router that was *deleted* from Docker. For a router that
+is stopped and then restarted, Docker reports `running: true` and the warning
+does not fire — the demotion logic is correct and unit-tested, but the live
+reproduction depends on the container actually leaving Docker's view.
 
 The `running=False` half of that only holds while the container stays stopped.
 A router that is **running but unobservable** (the B-1 state above, or a router
