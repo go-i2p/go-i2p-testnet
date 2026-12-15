@@ -309,6 +309,24 @@ session. Covered by `lib/monitor/web/phase2_test.go`.
 **Risks:** scenario flakiness (bootstrap races are documented in README) —
 report timing honestly rather than retrying silently.
 
+**Completed:** the scripted scenario runner exists (`scenario.go`,
+`scenario_routers.go`): `-script <file>` runs a scenario non-interactively
+and the `run <file>` CLI command does the same from the interactive loop.
+Scenario files are plain text — one CLI command per line, `#` comments —
+using the existing lifecycle commands (`start`, `add`, `sync`, `peers`,
+`verify_netdb`, `stop`) plus scenario primitives `sleep`, `pause`/`resume`
+(docker pause/unpause for churn), `restart`, `echo` and `require_peers`
+(a bootstrap gate that polls I2PControl and fails the run with the observed
+counts instead of retrying silently). Every step logs its wall-clock
+duration; the first failing step aborts. Presets mirroring the FINDINGS.md
+tests live under `scenarios/` (`mixed-churn.txt`, `interop-probe.txt`,
+`churn.txt`). Session comparison is implemented in
+`lib/monitor/web/compare.go`: `/compare?a=<old>&b=<new>` overlays the two
+sessions' key network series aligned by each session's own start time and
+prints a min/mean/max diff table (Δ of means); `/api/compare` serves the
+same data as JSON. Covered by `scenario_test.go` and
+`lib/monitor/web/phase3_test.go`.
+
 ### Phase 4 — Scale & breadth *(~4+ weeks, optional/enhancement)*
 
 - Wire the i2p-java node (dockerfile exists, TODO open) → three-implementation

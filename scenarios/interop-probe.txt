@@ -1,0 +1,23 @@
+# Scenario preset: SSU2 / tunnel-build interop probe.
+#
+# Brings up one i2pd and one go-i2p router, syncs netDb so they can reach
+# each other, then watches the transport session table (peers) and the
+# captured logs. The dashboard's /tunnels and /transports pages show the
+# SSU2/NTCP2 sessions and tunnel-build progress while this runs.
+#
+# Run with:  go-i2p-testnet -script scenarios/interop-probe.txt
+
+start
+add i2pd_router
+add goi2p_router
+
+sleep 30s
+sync
+
+# Wait for at least one transport-level peer on each side.
+require_peers 1
+
+# Let tunnels build, then capture the final transport state.
+sleep 120s
+peers
+stop

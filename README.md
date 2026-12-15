@@ -52,7 +52,24 @@ stop                 # tear everything down
 | `verify_netdb` | Show RouterInfo counts per router and in the shared volume |
 | `peers` | Show established transport sessions between routers and per-router traffic counters |
 | `logs all\|<router-name>` | Stream router logs live with colored per-router prefixes |
+| `run <scenario-file>` | Run a scripted scenario non-interactively (also `-script <file>`); presets under `scenarios/` |
 | `exit` | Cleanup and quit |
+
+## Scenario scripts
+
+A scenario file is plain text: one CLI command per line, `#` comments, run
+with `run <file>` or `go-i2p-testnet -script <file>`. Besides the commands
+above it supports `sleep <duration>`, `pause <router>` / `resume <router>`
+(docker pause/unpause — the churn primitive), `restart <router>`, `echo`
+and `require_peers <n>` (fails the run unless every router reports at least
+`n` active peers, polling until a deadline — honest failure, no silent
+retries). Every step logs its wall-clock duration. Presets mirroring the
+FINDINGS.md tests: `scenarios/mixed-churn.txt` (3 i2pd + 1 go-i2p, sync,
+pause/resume churn), `scenarios/interop-probe.txt` (SSU2/tunnel-build
+probe), `scenarios/churn.txt` (repeated restarts). Recorded sessions can be
+compared before/after a change at the dashboard's `/compare` page (or
+`/api/compare?a=<old>&b=<new>`), which overlays key series aligned by each
+session's start time.
 
 ## Floodfill role
 

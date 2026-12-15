@@ -1,0 +1,38 @@
+# Scenario preset: mixed-implementation bootstrap + churn probe.
+#
+# Mirrors the FINDINGS.md-style tests: bring up 3 i2pd + 1 go-i2p routers,
+# sync netDb so they share RouterInfos, wait for bootstrap, then churn one
+# router (pause 60 s, resume) and verify the network recovers.
+#
+# Run with:  go-i2p-testnet -script scenarios/mixed-churn.txt
+#        or: run scenarios/mixed-churn.txt   (from the interactive CLI)
+#
+# Lines starting with # are comments. Timing is reported per step; a failing
+# step aborts the run (no silent retries).
+
+start
+add i2pd_router
+add i2pd_router
+add i2pd_router
+add goi2p_router
+
+# Give the routers a moment to come up before the first sync.
+sleep 30s
+
+# Publish + distribute netDb so every router learns the others.
+sync
+
+# Gate on bootstrap progress: fail honestly if peers do not appear.
+require_peers 1
+
+# Churn: freeze router 2 for 60 s, then resume it.
+pause 2
+sleep 60s
+resume 2
+
+# Let the network reconverge, then record the final state.
+sleep 60s
+require_peers 1
+peers
+verify_netdb
+stop

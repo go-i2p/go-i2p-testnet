@@ -1,0 +1,31 @@
+# Scenario preset: churn probe.
+#
+# Brings up 4 i2pd routers, syncs, then repeatedly restarts one router to
+# measure how fast the network re-converges after a hard churn event.
+#
+# Run with:  go-i2p-testnet -script scenarios/churn.txt
+
+start
+add i2pd_router
+add i2pd_router
+add i2pd_router
+add i2pd_router
+
+sleep 30s
+sync
+require_peers 1
+
+# Churn: restart router 1 three times, watching recovery each time.
+restart 1
+sleep 60s
+require_peers 1
+restart 1
+sleep 60s
+require_peers 1
+restart 1
+sleep 60s
+require_peers 1
+
+peers
+verify_netdb
+stop
