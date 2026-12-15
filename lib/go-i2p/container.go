@@ -3,6 +3,7 @@ package go_i2p
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/network"
@@ -11,8 +12,8 @@ import (
 	"go-i2p-testnet/lib/docker_control"
 )
 
-// createRouterContainer sets up a router container with its configuration.
-func CreateRouterContainer(cli *client.Client, ctx context.Context, routerID int, ip, networkName, configData string) (string, string, error) {
+// CreateRouterContainer sets up a router container with its configuration.
+func CreateRouterContainer(cli *client.Client, ctx context.Context, routerID int, ip, networkName, configData string, floodfill bool) (string, string, error) {
 	containerName := fmt.Sprintf("router-goi2p-%d", routerID)
 
 	log.WithFields(map[string]interface{}{
@@ -75,7 +76,8 @@ func CreateRouterContainer(cli *client.Client, ctx context.Context, routerID int
 				" --bootstrap.low-peer-threshold 1" +
 				" --bootstrap.emergency-reseed-floor 2" +
 				" --netdb.net-id 5" +
-				" --netdb.strict-routerinfo-network-validation=false;" +
+				" --netdb.strict-routerinfo-network-validation=false" +
+				" --netdb.floodfill-enabled=" + strconv.FormatBool(floodfill) + ";" +
 				" echo \"go-i2p exited ($?), retrying in 5s\"; sleep 5;" +
 				" done",
 		},

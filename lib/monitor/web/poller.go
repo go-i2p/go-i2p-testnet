@@ -65,6 +65,7 @@ type Target struct {
 	InsecureTLS   bool   // explicit operator opt-in, warned about by the caller
 	ContainerID   string // Docker id, empty in tests; used for topology only
 	IP            string // container address on the testnet bridge
+	Floodfill     bool   // configured floodfill mode, for display only
 }
 
 // key fingerprints everything that requires rebuilding the client when it
@@ -92,6 +93,7 @@ type RouterStatus struct {
 	URL           string
 	ContainerID   string // Docker id for topology collection; empty if unknown
 	IP            string // container address on the testnet bridge
+	Floodfill     bool   // configured floodfill mode, for display only
 	State         string
 	LastError     string
 	FailureReason string    // one of the Reason* constants, empty when up
@@ -460,6 +462,7 @@ func (p *Poller) syncTargets(ctx context.Context) {
 		}
 		st.ContainerID = t.ContainerID
 		st.IP = t.IP
+		st.Floodfill = t.Floodfill
 		if st.checkedKF == t.key() {
 			continue
 		}

@@ -45,7 +45,7 @@ stop                 # tear everything down
 | `status` | List router containers |
 | `usage` | Memory/CPU usage per router |
 | `build` / `rebuild` / `remove_images` | Manage the node docker images |
-| `add goi2p_router\|i2pd_router` | Add a router node (config generated per node) |
+| `add goi2p_router\|i2pd_router\|i2pjava_router [on\|off]` | Add a router node (config generated per node); optional floodfill mode (see below) |
 | `sync` | Full netDb sync: publish every router's netDb to the shared volume, then distribute it to every router |
 | `sync_shared` | Publish-only half of `sync` |
 | `sync_netdb` | Distribute-only half of `sync` |
@@ -53,6 +53,44 @@ stop                 # tear everything down
 | `peers` | Show established transport sessions between routers and per-router traffic counters |
 | `logs all\|<router-name>` | Stream router logs live with colored per-router prefixes |
 | `exit` | Cleanup and quit |
+
+## Floodfill role
+
+Every supported implementation (i2pd, go-i2p, Java I2P) can run as a
+floodfill or a regular router. The role is chosen per node on the `add`
+command:
+
+```
+add i2pd_router on      # floodfill
+add i2pd_router off     # regular router
+add i2pd_router         # default (see below)
+```
+
+An explicit `on`/`off` (also `true/false`, `yes/no`, `1/0`, `floodfill`/
+`nonfloodfill`) always wins. With no token, the global default comes from the
+`TESTNET_FLOODFILL` environment variable; when that is unset or unrecognised
+the default is **off** (regular router). This is a change from earlier builds,
+which hard-coded every i2pd router as a floodfill.
+
+What "on" writes per implementation:
+- **i2pd**: `floodfill=true` in `i2pd.conf` (advertises the `f` capability and
+  serves DatabaseStore lookups).
+- **go-i2p**: `--netdb.floodfill-enabled` (authoritative) plus
+  `netdb.floodfill_enabled` in the config file.
+- **Java I2P**: the floodfill-permitting flag set (`router.dynamic=false`,
+  `router.updateable=false`, `router.updateDisabled=false`, `router.hidden=false`,
+  high `router.bandwidth`). Java additionally gates the advertised `f` cap on
+  *measured* bandwidth/reachability at runtime, so a freshly started isolated
+  router may not advertise `f` until it has peers; the dashboard shows the
+  **configured** mode, which is what this control sets.
+
+The dashboard's per-router table has a **Floodfill** column (configured mode)
+that sorts and filters like the others.
+
+> Java I2P nodes are included for floodfill-configuration coverage across every
+> supported implementation. Java netDb sync is **not** wired into the shared-volume
+> `sync` commands yet, so a Java node bootstraps from its own reseed/seed files
+> and is not part of the shared-netDb publish/distribute path.
 
 ## Log monitoring
 

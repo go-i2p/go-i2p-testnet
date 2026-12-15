@@ -53,6 +53,7 @@ const I2PControlPort = 7650
 const (
 	ImplI2PD  = "i2pd"
 	ImplGoI2P = "goi2p"
+	ImplJava  = "i2pjava"
 )
 
 // i2pControlCertPath is where i2pd writes its self-signed I2PControl cert
@@ -63,9 +64,10 @@ const i2pControlCertPath = "/var/lib/i2pd/i2pcontrol.crt.pem"
 // passes its own router entries; standalone mode builds them from Docker.
 type Router struct {
 	Name        string // container name, e.g. "router-i2pd-1"
-	Impl        string // "i2pd" | "goi2p"
+	Impl        string // "i2pd" | "goi2p" | "i2pjava"
 	IP          string
 	ContainerID string
+	Floodfill   bool // configured floodfill mode, for display only
 }
 
 // Resolver fetches the pinned certificate for one i2pd router. It is
@@ -153,6 +155,7 @@ func (s *Source) Targets(ctx context.Context) []web.Target {
 			InsecureTLS: s.InsecureTLS,
 			ContainerID: rt.ContainerID,
 			IP:          rt.IP,
+			Floodfill:   rt.Floodfill,
 		}
 		switch rt.Impl {
 		case "i2pd":
@@ -287,8 +290,12 @@ func RouterImpl(name, image string) string {
 		return ImplI2PD
 	case strings.HasPrefix(name, "router-goi2p-"):
 		return ImplGoI2P
+	case strings.HasPrefix(name, "router-i2pjava-"):
+		return ImplJava
 	case strings.Contains(image, "i2pd"):
 		return ImplI2PD
+	case strings.Contains(image, "i2p-java") || strings.Contains(image, "geti2p"):
+		return ImplJava
 	default:
 		return ImplGoI2P
 	}

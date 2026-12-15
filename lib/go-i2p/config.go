@@ -3,6 +3,7 @@ package go_i2p
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/client"
@@ -104,10 +105,16 @@ func CopyConfigToVolume(cli *client.Client, ctx context.Context, volumeName, con
 // gate; the port is omitted so each transport advertises its own bound port
 // with this host. Requires a go-i2p build with router.external_address support
 // (image rebuilt from latest master).
-func GenerateRouterConfig(routerID int, routerIP, i2pControlPassword string) string {
+//
+// floodfill toggles netdb.floodfill_enabled, which makes go-i2p serve the
+// floodfill role (answer DatabaseStore lookups, re-flood accepted entries)
+// and advertise the "f" capability in its RouterInfo. The testnet defaults
+// routers to non-floodfill; see lib/floodfill.
+func GenerateRouterConfig(routerID int, routerIP, i2pControlPassword string, floodfill bool) string {
 	log.WithFields(map[string]interface{}{
-		"routerID": routerID,
-		"routerIP": routerIP,
+		"routerID":  routerID,
+		"routerIP":  routerIP,
+		"floodfill": floodfill,
 	}).Debug("Generating go-i2p router config")
 	return `# go-i2p testnet node: bootstrap only from the local netDb,
 # never from clearnet reseed servers (the network is internal-only).
@@ -134,6 +141,11 @@ netdb:
   net_id: "5"
   # peers run netid 5; strict validation would reject their RouterInfos
   strict-routerinfo-network-validation: false
+  # Serve the floodfill role: answer DatabaseStore lookups, re-flood accepted
+  # entries, and advertise the "f" capability in the RouterInfo. The container
+  # also passes --netdb.floodfill-enabled, which is the authoritative binding
+  # (viper key netdb.floodfill_enabled); this line keeps the file self-documenting.
+  floodfill_enabled: ` + strconv.FormatBool(floodfill) + `
 i2pcontrol:
   enabled: true
   address: "0.0.0.0:7650"

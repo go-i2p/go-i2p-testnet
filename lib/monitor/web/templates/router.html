@@ -20,6 +20,7 @@
 <h2>Current state</h2>
 <dl class="kv">
   <dt>Implementation</dt><dd>{{.Impl}}</dd>
+  <dt>Floodfill (configured)</dt><dd>{{.Floodfill}}</dd>
   <dt>I2PControl URL</dt><dd>{{.URL}}</dd>
   <dt>Last seen</dt><dd>{{.LastSeen}}</dd>
   {{if .LastError}}<dt>Last error</dt><dd class="err">{{if .Failure}}[{{.Failure}}{{if gt .Failures 1}}, {{.Failures}} in a row{{end}}] {{end}}{{.LastError}}</dd>{{end}}

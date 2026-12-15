@@ -263,10 +263,14 @@ func GenerateDefaultI2PDConfig() *I2PDConfig {
 // GenerateRouterConfig builds the i2pd.conf for one testnet router.
 // i2pControlPassword enables the I2PControl endpoint the dashboard polls;
 // it is written to the router config only and must never be logged.
-func GenerateRouterConfig(routerID int, ip, i2pControlPassword string) (string, error) {
+// floodfill toggles i2pd's floodfill role (it advertises the "f" capability
+// and serves DatabaseStore lookups); the testnet defaults routers to
+// non-floodfill, see lib/floodfill.
+func GenerateRouterConfig(routerID int, ip, i2pControlPassword string, floodfill bool) (string, error) {
 	log.WithFields(map[string]interface{}{
-		"routerID": routerID,
-		"ip":       ip,
+		"routerID":  routerID,
+		"ip":        ip,
+		"floodfill": floodfill,
 	}).Debug("Starting i2pd router config generation")
 
 	// Initialize default configuration and adjust it for the isolated testnet
@@ -274,7 +278,7 @@ func GenerateRouterConfig(routerID int, ip, i2pControlPassword string) (string, 
 	config.Netid = 5
 	config.ReservedRange = false
 	config.Nat = false
-	config.Floodfill = true
+	config.Floodfill = floodfill
 	// Publish the container IP so peers can reach this router
 	config.Host = ip
 	// Serve I2PControl on the container's routable testnet IP so the

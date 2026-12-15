@@ -42,6 +42,7 @@
       <td><a href="/router/{{.Name}}">{{.Name}}</a></td>
       <td>{{.Impl}}</td>
       <td class="state">{{.State}}</td>
+      <td>{{.Floodfill}}</td>
       <td>{{.Version}}</td>
       <td>{{.NetStatusName}}</td>
       <td>{{.Uptime}}</td>
@@ -53,14 +54,14 @@
     {{if or .LastError .Failure}}
     <tr class="{{.StateClass}}">
       <td></td>
-      <td colspan="9" class="err">
+      <td colspan="10" class="err">
         {{if .Failure}}<span class="muted">[{{.Failure}}{{if gt .Failures 1}}, {{.Failures}} in a row{{end}}]</span> {{end}}{{.LastError}}
         {{if .Diagnosis}}<div class="note">Why: {{.Diagnosis}}</div>{{end}}
       </td>
     </tr>
     {{end}}
   {{else}}
-    <tr><td colspan="10">No routers yet — start the testnet and add routers.</td></tr>
+    <tr><td colspan="11">No routers yet — start the testnet and add routers.</td></tr>
   {{end}}
   </tbody>
 </table>

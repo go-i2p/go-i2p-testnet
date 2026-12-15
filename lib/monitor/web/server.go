@@ -335,6 +335,7 @@ type RouterRow struct {
 	URL           string
 	State         string
 	StateClass    string
+	Floodfill     string // configured mode: "floodfill" or "regular"
 	Version       string
 	NetStatusName string
 	Uptime        string
@@ -374,6 +375,18 @@ func (st *RouterStatus) missing(field string, compact bool) string {
 	return "—"
 }
 
+// floodfillLabel renders a router's configured floodfill mode for display.
+// It reflects what the testnet wrote into the router's config, not a value
+// polled over I2PControl: Java in particular only advertises the "f" cap once
+// it has measured enough bandwidth/reachability, so the configured mode is the
+// stable, meaningful thing to show.
+func floodfillLabel(on bool) string {
+	if on {
+		return "floodfill"
+	}
+	return "regular"
+}
+
 func (s *Server) rowFrom(st *RouterStatus, compact bool) *RouterRow {
 	row := &RouterRow{
 		Name:          st.Name,
@@ -381,6 +394,7 @@ func (s *Server) rowFrom(st *RouterStatus, compact bool) *RouterRow {
 		URL:           st.URL,
 		State:         st.State,
 		StateClass:    statusClass(st.State),
+		Floodfill:     floodfillLabel(st.Floodfill),
 		LastError:     st.LastError,
 		LastSeen:      formatAgo(st.LastSeen),
 		Failure:       st.FailureReason,
@@ -535,6 +549,8 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 				match = row.State
 			case "impl":
 				match = row.Impl
+			case "floodfill":
+				match = row.Floodfill
 			}
 			if strings.EqualFold(match, filterValue) {
 				kept = append(kept, row)
@@ -622,6 +638,7 @@ func sortArgs(r *http.Request) (string, string) {
 var validSortKeys = map[string]bool{
 	"name": true, "state": true, "impl": true, "uptime": true,
 	"peers": true, "tunnels": true, "bw": true, "seen": true, "version": true,
+	"floodfill": true,
 }
 
 // sortRows orders the display rows. Health comes first when sorting by state
@@ -635,6 +652,9 @@ func sortRows(rows []*RouterRow, key, dir string) {
 			return stateRank(a.State) < stateRank(b.State)
 		case "impl":
 			return a.Impl < b.Impl
+		case "floodfill":
+			// "floodfill" sorts before "regular", so floodfills group first
+			return a.Floodfill < b.Floodfill
 		case "uptime":
 			return parseDurationDisplay(a.Uptime) < parseDurationDisplay(b.Uptime)
 		case "peers":
@@ -679,6 +699,7 @@ func sortColumns(active, dir string) []sortColumn {
 		{"name", "Router"},
 		{"impl", "Impl"},
 		{"state", "State"},
+		{"floodfill", "Floodfill"},
 		{"version", "Version"},
 		{"", "Net status"},
 		{"uptime", "Uptime"},
@@ -893,6 +914,7 @@ type apiRouter struct {
 	Impl          string      `json:"impl"`
 	URL           string      `json:"url"`
 	State         string      `json:"state"`
+	Floodfill     bool        `json:"floodfill"`
 	FailureReason string      `json:"failure_reason,omitempty"`
 	Failures      int         `json:"consecutive_failures,omitempty"`
 	LastError     string      `json:"last_error,omitempty"`
@@ -982,6 +1004,7 @@ func (s *Server) handleAPIStatus(w http.ResponseWriter, r *http.Request) {
 			Impl:          st.Impl,
 			URL:           st.URL,
 			State:         st.State,
+			Floodfill:     st.Floodfill,
 			FailureReason: st.FailureReason,
 			Failures:      st.Failures,
 			LastError:     st.LastError,

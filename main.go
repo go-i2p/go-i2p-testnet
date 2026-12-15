@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"go-i2p-testnet/lib/docker_control"
+	"go-i2p-testnet/lib/floodfill"
 	goi2pnode "go-i2p-testnet/lib/go-i2p"
 	"go-i2p-testnet/lib/i2pd"
+	i2pjava "go-i2p-testnet/lib/i2pjava"
 	"go-i2p-testnet/lib/monitor"
 	"go-i2p-testnet/lib/monitor/dashboard"
 	"go-i2p-testnet/lib/monitor/i2pcontrol"
@@ -33,11 +35,12 @@ import (
 // Router describes a router node participating in the testnet.
 type Router struct {
 	ID          int
-	Type        string // "i2pd" | "goi2p"
+	Type        string // "i2pd" | "goi2p" | "i2pjava"
 	Name        string // container name, e.g. "router-i2pd-1"
 	ContainerID string
 	VolumeName  string
 	IP          string
+	Floodfill   bool // configured floodfill mode (what the testnet wrote)
 }
 
 var (
@@ -76,6 +79,7 @@ func cliRouters() []dashboard.Router {
 			Impl:        r.Type,
 			IP:          r.IP,
 			ContainerID: r.ContainerID,
+			Floodfill:   r.Floodfill,
 		})
 	}
 	return out
@@ -179,8 +183,18 @@ var completer = readline.NewPrefixCompleter(
 	readline.PcItem("rebuild"),
 	readline.PcItem("remove_images"),
 	readline.PcItem("add",
-		readline.PcItem("goi2p_router"),
-		readline.PcItem("i2pd_router"),
+		readline.PcItem("goi2p_router",
+			readline.PcItem("on"),
+			readline.PcItem("off"),
+		),
+		readline.PcItem("i2pd_router",
+			readline.PcItem("on"),
+			readline.PcItem("off"),
+		),
+		readline.PcItem("i2pjava_router",
+			readline.PcItem("on"),
+			readline.PcItem("off"),
+		),
 	),
 	readline.PcItem("sync"),
 	readline.PcItem("sync_shared"),
@@ -400,7 +414,23 @@ func usage(cli *client.Client, ctx context.Context) {
 	}
 }
 
-func addGOI2PRouter(cli *client.Client, ctx context.Context) error {
+// resolveFloodfillMode decides whether the router named by an `add` command
+// runs as a floodfill. An explicit third token (e.g. `add i2pd_router on`)
+// wins; otherwise the global TESTNET_FLOODFILL default applies (off when
+// unset). A malformed explicit token is an error so the operator learns the
+// typo before any container is created.
+func resolveFloodfillMode(parts []string) (bool, error) {
+	if len(parts) >= 3 {
+		on, err := floodfill.Parse(parts[2])
+		if err != nil {
+			return false, fmt.Errorf("invalid floodfill mode %q: %v (want on/off)", parts[2], err)
+		}
+		return on, nil
+	}
+	return floodfill.Default(), nil
+}
+
+func addGOI2PRouter(cli *client.Client, ctx context.Context, floodfillMode bool) error {
 	mu.Lock()
 	defer mu.Unlock()
 	routerID := len(routers) + 1
@@ -420,11 +450,11 @@ func addGOI2PRouter(cli *client.Client, ctx context.Context) error {
 		"ip":       nextIP,
 	}).Debug("Generating router configuration")
 
-	configData := goi2pnode.GenerateRouterConfig(routerID, nextIP, i2pControlPassword)
+	configData := goi2pnode.GenerateRouterConfig(routerID, nextIP, i2pControlPassword, floodfillMode)
 
 	// Create the container
 	log.Debug("Creating router container")
-	containerID, volumeID, err := goi2pnode.CreateRouterContainer(cli, ctx, routerID, nextIP, NETWORK, configData)
+	containerID, volumeID, err := goi2pnode.CreateRouterContainer(cli, ctx, routerID, nextIP, NETWORK, configData, floodfillMode)
 	if err != nil {
 		log.WithError(err).Error("Failed to create router container")
 		return err
@@ -438,6 +468,7 @@ func addGOI2PRouter(cli *client.Client, ctx context.Context) error {
 		ContainerID: containerID,
 		VolumeName:  volumeID,
 		IP:          nextIP,
+		Floodfill:   floodfillMode,
 	})
 
 	if err := logMgr.StartCapture(ctx, containerID, name); err != nil {
@@ -447,7 +478,7 @@ func addGOI2PRouter(cli *client.Client, ctx context.Context) error {
 	return nil
 }
 
-func addI2PDRouter(cli *client.Client, ctx context.Context) error {
+func addI2PDRouter(cli *client.Client, ctx context.Context, floodfillMode bool) error {
 	mu.Lock()
 	defer mu.Unlock()
 	routerID := len(routers) + 1
@@ -468,7 +499,7 @@ func addI2PDRouter(cli *client.Client, ctx context.Context) error {
 	}).Debug("Generating router configuration")
 
 	// Generate the configuration data
-	configData, err := i2pd.GenerateRouterConfig(routerID, nextIP, i2pControlPassword)
+	configData, err := i2pd.GenerateRouterConfig(routerID, nextIP, i2pControlPassword, floodfillMode)
 	if err != nil {
 		log.WithError(err).Error("Failed to generate i2pd router config")
 		return err
@@ -513,6 +544,62 @@ func addI2PDRouter(cli *client.Client, ctx context.Context) error {
 		ContainerID: containerID,
 		VolumeName:  volumeName,
 		IP:          nextIP,
+		Floodfill:   floodfillMode,
+	})
+
+	if err := logMgr.StartCapture(ctx, containerID, name); err != nil {
+		log.WithError(err).Error("Failed to start log capture")
+		fmt.Printf("Warning: log capture for %s unavailable: %v\n", name, err)
+	}
+	return nil
+}
+
+// addI2PJavaRouter adds a Java I2P router node. Java netDb sync is not wired
+// into the shared-volume sync commands yet, so a Java node bootstraps from its
+// own reseed/seed files; it is included for floodfill-configuration coverage
+// across every supported implementation.
+func addI2PJavaRouter(cli *client.Client, ctx context.Context, floodfillMode bool) error {
+	mu.Lock()
+	defer mu.Unlock()
+	routerID := len(routers) + 1
+
+	log.WithField("routerID", routerID).Debug("Adding new Java I2P router")
+
+	incr := routerID + 1
+	if incr == 256 {
+		log.Error("Maximum number of nodes reached (255)")
+		return fmt.Errorf("too many nodes! (255)")
+	}
+	nextIP := fmt.Sprintf("172.28.0.%d", incr)
+
+	configData := i2pjava.GenerateRouterConfig(routerID, nextIP, floodfillMode)
+
+	volumeName, err := i2pjava.CreateConfigVolume(cli, ctx, routerID)
+	if err != nil {
+		log.WithError(err).Error("Failed to create Java config volume")
+		return err
+	}
+
+	if err := i2pjava.CopyConfigToVolume(cli, ctx, volumeName, configData); err != nil {
+		log.WithError(err).Error("Failed to copy Java config to volume")
+		return err
+	}
+
+	containerID, err := i2pjava.CreateRouterContainer(cli, ctx, routerID, nextIP, NETWORK, volumeName)
+	if err != nil {
+		log.WithError(err).Error("Failed to create Java router container")
+		return err
+	}
+
+	name := fmt.Sprintf("router-i2pjava-%d", routerID)
+	addCreated(Router{
+		ID:          routerID,
+		Type:        "i2pjava",
+		Name:        name,
+		ContainerID: containerID,
+		VolumeName:  volumeName,
+		IP:          nextIP,
+		Floodfill:   floodfillMode,
 	})
 
 	if err := logMgr.StartCapture(ctx, containerID, name); err != nil {
@@ -955,7 +1042,15 @@ func main() {
 			}
 		case "add":
 			if len(parts) < 2 {
-				fmt.Println("Specify the type of router to add. Usage: add [goi2p_router|i2pd_router]")
+				fmt.Println("Specify the type of router to add. Usage: add [goi2p_router|i2pd_router|i2pjava_router] [floodfill-mode]")
+				continue
+			}
+			// Floodfill mode: an explicit third token wins, otherwise the
+			// global TESTNET_FLOODFILL default (off when unset). Resolved once
+			// so a bad mode is rejected before any container is created.
+			mode, modeErr := resolveFloodfillMode(parts)
+			if modeErr != nil {
+				fmt.Printf("%v\n", modeErr)
 				continue
 			}
 			switch parts[1] {
@@ -963,7 +1058,7 @@ func main() {
 				if !running {
 					fmt.Println("Testnet isn't running")
 				} else {
-					err := addGOI2PRouter(cli, ctx)
+					err := addGOI2PRouter(cli, ctx, mode)
 					if err != nil {
 						fmt.Printf("failed to add router: %v\n", err)
 					}
@@ -972,13 +1067,22 @@ func main() {
 				if !running {
 					fmt.Println("Testnet isn't running")
 				} else {
-					err := addI2PDRouter(cli, ctx)
+					err := addI2PDRouter(cli, ctx, mode)
+					if err != nil {
+						fmt.Printf("failed to add router: %v\n", err)
+					}
+				}
+			case "i2pjava_router":
+				if !running {
+					fmt.Println("Testnet isn't running")
+				} else {
+					err := addI2PJavaRouter(cli, ctx, mode)
 					if err != nil {
 						fmt.Printf("failed to add router: %v\n", err)
 					}
 				}
 			default:
-				fmt.Println("Unknown router type. Available types: goi2p_router, i2pd_router")
+				fmt.Println("Unknown router type. Available types: goi2p_router, i2pd_router, i2pjava_router")
 			}
 		case "sync_shared":
 			if !running {
@@ -1116,7 +1220,8 @@ func showHelp() {
 	fmt.Println("  build						- Build docker images for nodes")
 	fmt.Println("  rebuild					- Rebuild docker images for nodes")
 	fmt.Println("  remove_images					- Removes all node images")
-	fmt.Println("  add <nodetype> 				- Available node types are goi2p_router and i2pd_router")
+	fmt.Println("  add <nodetype> [floodfill] 	- Node types: goi2p_router, i2pd_router, i2pjava_router")
+	fmt.Println("                          	  - Optional floodfill mode: on|off (default from TESTNET_FLOODFILL, else off)")
 	fmt.Println("  sync						- Full netDb sync: publish to shared volume, then distribute")
 	fmt.Println("  sync_shared					- Publish each router's netDb to the shared volume")
 	fmt.Println("  sync_netdb					- Distribute the shared netDb to every router")
@@ -1143,6 +1248,14 @@ func buildImages(cli *client.Client, ctx context.Context, noCache bool) error {
 	}
 	log.Debug("Successfully built i2pd node image")
 
+	log.WithField("noCache", noCache).Debug("Building Java I2P node image")
+	err = i2pjava.BuildImage(cli, ctx, noCache)
+	if err != nil {
+		log.WithError(err).Error("Failed to build Java I2P node image")
+		return err
+	}
+	log.Debug("Successfully built Java I2P node image")
+
 	return nil
 }
 
@@ -1162,6 +1275,14 @@ func removeImages(cli *client.Client, ctx context.Context) error {
 		return err
 	}
 	log.Debug("Successfully removed i2pd node image")
+
+	log.Debug("Removing Java I2P node image")
+	err = i2pjava.RemoveImage(cli, ctx)
+	if err != nil {
+		log.WithError(err).Error("Failed to remove Java I2P node image")
+		return err
+	}
+	log.Debug("Successfully removed Java I2P node image")
 
 	return nil
 }
