@@ -1,0 +1,46 @@
+{{template "head" .}}
+{{template "nav" .NavNote}}
+<h1>Transport sessions</h1>
+<p class="note">
+  The raw session table each i2pd router reports on its webconsole
+  (<code>?page=transports</code>) — the same data the topology graph's
+  observed edges come from, shown per session instead of only as edges.
+  Collected <b>{{.Generated}}</b> ({{.Age}}).
+</p>
+
+<div class="totals">
+  <div>Sessions: <b>{{len .Rows}}</b></div>
+  <div class="up">SSU2: <b>{{.SSU2}}</b></div>
+  <div>NTCP2: <b>{{.NTCP2}}</b></div>
+  {{if .Other}}<div>Other: <b>{{.Other}}</b></div>{{end}}
+</div>
+
+<table>
+  <thead><tr>
+    <th>Router</th><th>Transport</th><th>Peer</th><th>Peer hash prefix</th>
+    <th class="num">Sent</th><th class="num">Received</th>
+  </tr></thead>
+  <tbody>
+  {{range .Rows}}
+    <tr>
+      <td><a href="/router/{{.Router}}">{{.Router}}</a></td>
+      <td>{{.Transport}}</td>
+      <td>{{.Peer}}</td>
+      <td>{{.Hash}}</td>
+      <td class="num">{{.Sent}}</td>
+      <td class="num">{{.Recv}}</td>
+    </tr>
+  {{else}}
+    <tr><td colspan="6">No sessions collected yet — i2pd pages are empty before
+      sessions exist (a bootstrap-timing effect), and go-i2p has no webconsole
+      to scrape.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+
+<footer>
+  Auto-refreshes every {{.RefreshSecs}}s ·
+  <a href="/api/transports">/api/transports</a>
+</footer>
+</body>
+</html>

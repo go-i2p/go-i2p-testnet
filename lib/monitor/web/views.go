@@ -15,8 +15,8 @@ import (
 // itoa formats a port for display.
 func itoa(v int) string { return strconv.Itoa(v) }
 
-// eventLimit is how many events the timeline shows per page.
-const eventLimit = 50
+// EventLimit is how many events the timeline shows per page.
+const EventLimit = 50
 
 type tunnelsView struct {
 	Title       string
@@ -181,5 +181,5 @@ func (s *Server) eventTimeline(router string) []EventRow {
 	if router != "" {
 		events = eventsFor(events, router)
 	}
-	return eventRows(events, eventLimit)
+	return eventRows(events, EventLimit)
 }

@@ -299,6 +299,10 @@ func (m *LogManager) StopAll() {
 	}
 }
 
+// LogDir exposes the directory captured log files are written to, so the
+// dashboard can parse them into its event timeline.
+func (m *LogManager) LogDir() string { return m.logDir }
+
 // Names lists the routers currently being captured (for autocomplete).
 func (m *LogManager) Names() []string {
 	m.mu.Lock()

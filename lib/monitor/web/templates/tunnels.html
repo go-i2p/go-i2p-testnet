@@ -1,0 +1,44 @@
+{{template "head" .}}
+{{template "nav" .NavNote}}
+<h1>Tunnels</h1>
+<p class="note">
+  Per-tunnel rows scraped from each i2pd router's webconsole
+  (<code>?page=tunnels</code>) — I2PControl serves only the counts.
+  Collected <b>{{.Generated}}</b> ({{.Age}}).
+</p>
+
+<div class="totals">
+  <div class="up">Inbound: <b>{{.Inbound}}</b></div>
+  <div>Outbound: <b>{{.Outbound}}</b></div>
+  {{if .Failed}}<div class="down">Failed: <b>{{.Failed}}</b></div>{{end}}
+</div>
+
+<table>
+  <thead><tr>
+    <th>Router</th><th>Direction</th><th>Tunnel hash</th><th>Status</th><th>Traffic</th>
+  </tr></thead>
+  <tbody>
+  {{range .Rows}}
+    <tr>
+      <td><a href="/router/{{.Router}}">{{.Router}}</a></td>
+      <td>{{.Direction}}</td>
+      <td>{{.Hash}}</td>
+      <td>{{.Status}}</td>
+      <td>{{.Bytes}}</td>
+    </tr>
+  {{else}}
+    <tr><td colspan="5">No tunnels collected yet — i2pd pages are empty before
+      tunnels exist (a bootstrap-timing effect), and go-i2p has no webconsole
+      to scrape.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+
+{{template "events" .}}
+
+<footer>
+  Auto-refreshes every {{.RefreshSecs}}s ·
+  <a href="/api/tunnels">/api/tunnels</a>
+</footer>
+</body>
+</html>

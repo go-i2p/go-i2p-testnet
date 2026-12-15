@@ -62,6 +62,7 @@ var (
 	dashServer         *web.Server
 	dashTopology       *dashboard.TopologyService
 	dashCollector      *dashboard.Collector
+	dashTunnels        *tunnelService
 	dashCancel         context.CancelFunc
 	dashBindAddr       = "127.0.0.1:8765"
 	dashInsecureTLS    = false
@@ -129,10 +130,25 @@ func startDashboard(cli *client.Client, ctx context.Context, dockerDiscovery boo
 	dashTopology = dashboard.NewTopologyService(cli, dashPoller)
 	dashTopology.Start(ctx)
 
+	// Per-tunnel rows are scraped on their own slower cadence (like
+	// topology): each refresh costs one container exec per i2pd router.
+	dashTunnels = newTunnelService(cli, dashPoller)
+	dashTunnels.Start(ctx)
+
 	srv, err := web.NewServer(web.ServerConfig{
 		BindAddr: dashBindAddr,
 		Poller:   dashPoller,
 		Topology: dashTopology.Graph,
+		Tunnels:  dashTunnels.Rows,
+		Sessions: dashTopology.Sessions,
+		// The event timeline reads the tail of the captured log files on
+		// each page render; logMgr is nil in standalone dashboard mode.
+		Events: func() []web.Event {
+			if logMgr == nil {
+				return nil
+			}
+			return web.ReadEvents(logMgr.LogDir(), web.EventLimit)
+		},
 		// Explain a router we cannot observe from its own captured log, which
 		// is a channel independent of I2PControl. logMgr is nil in standalone
 		// dashboard mode, and Diagnose handles that by saying nothing.
@@ -167,6 +183,10 @@ func stopDashboard() {
 	if dashTopology != nil {
 		dashTopology.Stop()
 		dashTopology = nil
+	}
+	if dashTunnels != nil {
+		dashTunnels.Stop()
+		dashTunnels = nil
 	}
 	if dashPoller != nil {
 		dashPoller.Stop()

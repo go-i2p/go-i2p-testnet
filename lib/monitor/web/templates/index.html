@@ -26,6 +26,8 @@
   {{end}}
 </div>
 
+{{template "events" .}}
+
 <h2>Routers</h2>
 {{if .FilterLabel}}
 <p class="note">Showing {{.FilterLabel}} ({{len .Routers}} of {{.Total}} routers). <a href="/">clear filter</a></p>

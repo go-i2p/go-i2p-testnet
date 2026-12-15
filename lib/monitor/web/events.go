@@ -212,4 +212,3 @@ func eventsFor(events []Event, router string) []Event {
 	}
 	return out
 }
-

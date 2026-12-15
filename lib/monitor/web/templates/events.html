@@ -1,0 +1,26 @@
+{{define "events"}}
+{{if .Events}}
+<h2>Event timeline</h2>
+<p class="note">Structured events parsed from the routers' captured logs
+(tunnel build failures, session terminations, restarts). Newest first, up to
+{{len .Events}} shown.</p>
+<table>
+  <thead><tr><th>Time</th><th>Router</th><th>Level</th><th>Category</th><th>Message</th></tr></thead>
+  <tbody>
+  {{range .Events}}
+    <tr>
+      <td>{{.Time}}</td>
+      <td><a href="/router/{{.Router}}">{{.Router}}</a></td>
+      <td><span class="badge {{.Level}}">{{.Level}}</span></td>
+      <td>{{.Category}}</td>
+      <td>{{.Message}}</td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<h2>Event timeline</h2>
+<p class="note">No log events yet — the timeline fills in from the routers'
+captured logs (logs/router-&lt;name&gt;.log) as they produce signal lines.</p>
+{{end}}
+{{end}}

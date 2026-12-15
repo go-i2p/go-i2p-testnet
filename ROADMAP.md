@@ -258,6 +258,15 @@ tested version, fail loudly with `not served` semantics (pattern exists).
 and a tunnel-failure event appearing within one poll interval of the log
 line.
 
+**Completed:** transport sessions are cached in `TopologyService` and served
+as a first-class table at `/transports` (+ `/api/transports`); the tunnels
+parser now yields per-tunnel rows (`ParseTunnelRows`) shown at `/tunnels`
+(+ `/api/tunnels`) via a background refresher; captured router logs are
+parsed into a structured event stream (`lib/monitor/web/events.go`, i2pd and
+go-i2p log formats) rendered as a timeline on `/` and per-router pages;
+`-poll-interval` and `-history-samples` are validated CLI flags. Covered by
+`lib/monitor/web/phase1_test.go`.
+
 ### Phase 2 — Persistence & time travel *(~2-3 weeks, essential)*
 
 **Goals:** answer "what happened over the last hour / across this experiment."

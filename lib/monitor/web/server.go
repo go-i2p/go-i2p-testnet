@@ -30,17 +30,17 @@ type TopologyFunc func(ctx context.Context) *topology.Graph
 
 // TunnelRow is one tunnel from i2pd's webconsole tunnels page, display-ready.
 type TunnelRow struct {
-	Router   string
+	Router    string
 	Direction string // inbound | outbound
-	Hash     string
-	Status   string // established | building | expiring | failed | ...
-	Bytes    string
+	Hash      string
+	Status    string // established | building | expiring | failed | ...
+	Bytes     string
 }
 
 // TunnelFunc returns the per-tunnel rows the last collection observed, plus
 // when they were collected. The server takes it as a function so the web
 // layer stays free of Docker; nil disables the /tunnels page.
-type TunnelFunc func() (rows []TunnelRow, at time.Time)
+type TunnelFunc func() ([]TunnelRow, time.Time)
 
 // SessionFunc returns the raw transport-session table the last topology
 // refresh observed, plus when it was collected. nil disables /transports.

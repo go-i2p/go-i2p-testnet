@@ -558,8 +558,30 @@ func (c *Collector) running(ctx context.Context, containerID string) bool {
 // returns the inbound and outbound tunnel counts. i2pd does not serve these
 // over I2PControl, so the webconsole is the only source.
 func (c *Collector) WebconsoleTunnels(ctx context.Context, st *web.RouterStatus) (inbound, outbound *int64) {
+	rows := c.WebconsoleTunnelRows(ctx, st)
+	for _, r := range rows {
+		switch r.Direction {
+		case "inbound":
+			if inbound == nil {
+				inbound = new(int64)
+			}
+			*inbound++
+		case "outbound":
+			if outbound == nil {
+				outbound = new(int64)
+			}
+			*outbound++
+		}
+	}
+	return inbound, outbound
+}
+
+// WebconsoleTunnelRows reads i2pd's tunnels page and returns one row per
+// tunnel (the /tunnels view's data). Routers without a container or that are
+// not i2pd contribute nothing.
+func (c *Collector) WebconsoleTunnelRows(ctx context.Context, st *web.RouterStatus) []web.TunnelRow {
 	if st.ContainerID == "" || c.cli == nil || st.Impl != ImplI2PD {
-		return nil, nil
+		return nil
 	}
 	cmd := []string{
 		"sh", "-c",
@@ -568,15 +590,16 @@ func (c *Collector) WebconsoleTunnels(ctx context.Context, st *web.RouterStatus)
 	out, err := docker_control.ExecInContainer(c.cli, ctx, st.ContainerID, cmd)
 	if err != nil {
 		c.warnOnce(st.Name, "tunnels page unavailable: %v", err)
-		return nil, nil
+		return nil
 	}
-	return parseTunnelCounts(out)
+	return ParseTunnelRows(st.Name, out)
 }
 
-// parseTunnelCounts extracts inbound and outbound tunnel counts from a
-// tag-stripped i2pd tunnels page. The page lists tunnels under "Inbound
-// tunnels:" and "Outbound tunnels:" headings, one per line.
-func parseTunnelCounts(page string) (inbound, outbound *int64) {
+// ParseTunnelRows extracts one row per tunnel from a tag-stripped i2pd
+// tunnels page. The page lists tunnels under "Inbound tunnels:" and
+// "Outbound tunnels:" headings, one per line.
+func ParseTunnelRows(router, page string) []web.TunnelRow {
+	var rows []web.TunnelRow
 	section := ""
 	for _, line := range strings.Split(page, "\n") {
 		line = strings.TrimSpace(line)
@@ -593,26 +616,54 @@ func parseTunnelCounts(page string) (inbound, outbound *int64) {
 		case strings.HasPrefix(line, "Queue size:") || strings.HasPrefix(line, "TBM Queue size:"):
 			continue
 		}
+		if section == "" {
+			continue
+		}
 		// A tunnel line looks like: "<hash>:me  established , 0.00 KiB"
 		// or: "<hash>:me &#8658;  established , 2.83 KiB"
-		if strings.Contains(line, "established") || strings.Contains(line, "building") || strings.Contains(line, "expiring") || strings.Contains(line, "failed") {
-			switch section {
-			case "inbound":
-				n := (inbound != nil) && *inbound != 0
-				if !n {
-					inbound = new(int64)
-				}
-				*inbound++
-			case "outbound":
-				n := (outbound != nil) && *outbound != 0
-				if !n {
-					outbound = new(int64)
-				}
-				*outbound++
-			}
+		hash, status, bytes := parseTunnelLine(line)
+		if hash == "" {
+			continue
 		}
+		rows = append(rows, web.TunnelRow{
+			Router: router, Direction: section, Hash: hash, Status: status, Bytes: bytes,
+		})
 	}
-	return inbound, outbound
+	return rows
+}
+
+// tunnelStatuses are the states i2pd's tunnels page reports.
+var tunnelStatuses = []string{"established", "building", "expiring", "failed"}
+
+// parseTunnelLine splits one tunnel row into (hash, status, traffic). It
+// returns an empty hash for lines that are not tunnels, so page chrome and
+// CSS never become phantom tunnels.
+func parseTunnelLine(line string) (hash, status, bytes string) {
+	for _, s := range tunnelStatuses {
+		idx := strings.Index(line, s)
+		if idx < 0 {
+			continue
+		}
+		status = s
+		// Everything before the status is "<hash>:me" (possibly with the
+		// &#8658; arrow entity between); everything after is the traffic.
+		head := strings.TrimSpace(line[:idx])
+		head = strings.ReplaceAll(head, "&#8658;", " ")
+		head = strings.ReplaceAll(head, "⇒", " ")
+		fields := strings.Fields(head)
+		if len(fields) == 0 {
+			return "", "", ""
+		}
+		hash = strings.TrimSuffix(fields[0], ":me")
+		if hash == "" || !strings.Contains(fields[0], ":") {
+			return "", "", ""
+		}
+		tail := strings.TrimSpace(line[idx+len(s):])
+		tail = strings.TrimPrefix(tail, ",")
+		bytes = strings.TrimSpace(tail)
+		return hash, status, bytes
+	}
+	return "", "", ""
 }
 
 // webconsolePeers reads i2pd's netDb via I2PControl-knownpeers/activepeers
