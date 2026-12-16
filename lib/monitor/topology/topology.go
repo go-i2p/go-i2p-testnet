@@ -120,6 +120,9 @@ type BuildInput struct {
 	Sessions    []Session
 	Knowledge   []Knowledge
 	NetDBCounts map[string]int
+	// MaxInferredPerRouter caps inferred (netDb-derived) edges per source
+	// router. <= 0 selects DefaultMaxInferredPerRouter.
+	MaxInferredPerRouter int
 }
 
 type nodeIndex struct {
@@ -163,9 +166,13 @@ func (idx nodeIndex) matchByHash(prefix string) (Node, bool) {
 	return Node{}, false
 }
 
-// maxInferredPerRouter caps inferred edges per source router so a large
-// netDb does not explode the graph into thousands of rows.
-const maxInferredPerRouter = 20
+// DefaultMaxInferredPerRouter caps inferred edges per source router so a
+// large netDb does not explode the graph into thousands of rows. The cap is
+// a per-BuildInput parameter (see BuildInput.MaxInferredPerRouter); this is
+// the default used when that field is unset. At 10-30 routers an operator
+// who wants the full netDb adjacency raises it via the -topology-inferred-cap
+// flag; 0 or less selects this default.
+const DefaultMaxInferredPerRouter = 20
 
 // Build computes the graph. Edges are de-duplicated per (from,to) pair with
 // observed always winning over inferred, and the result is sorted so identical
@@ -173,6 +180,10 @@ const maxInferredPerRouter = 20
 func Build(in BuildInput) *Graph {
 	if in.GeneratedAt.IsZero() {
 		in.GeneratedAt = time.Now()
+	}
+	maxInferred := in.MaxInferredPerRouter
+	if maxInferred <= 0 {
+		maxInferred = DefaultMaxInferredPerRouter
 	}
 
 	nodes := make([]Node, 0, len(in.Nodes))
@@ -253,11 +264,11 @@ func Build(in BuildInput) *Graph {
 		if k.Router == "" {
 			continue
 		}
-		if inferredCount[k.Router] >= maxInferredPerRouter {
+		if inferredCount[k.Router] >= maxInferred {
 			continue // cap reached for this source router
 		}
 		for _, h := range k.Hashes {
-			if inferredCount[k.Router] >= maxInferredPerRouter {
+			if inferredCount[k.Router] >= maxInferred {
 				break
 			}
 			owner, ok := ownerOf[h]
@@ -280,14 +291,14 @@ func Build(in BuildInput) *Graph {
 	// is a sample, not the full adjacency.
 	capped := 0
 	for _, n := range nodes {
-		if c := inferredCount[n.Name]; c >= maxInferredPerRouter {
+		if c := inferredCount[n.Name]; c >= maxInferred {
 			capped++
 		}
 	}
 	if capped > 0 {
 		warnings = append(warnings, fmt.Sprintf(
 			"%d router(s) hit the inferred-edge cap (%d); graph shows a sample of netDb edges",
-			capped, maxInferredPerRouter,
+			capped, maxInferred,
 		))
 	}
 

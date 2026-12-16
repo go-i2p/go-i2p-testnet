@@ -327,7 +327,7 @@ prints a min/mean/max diff table (Δ of means); `/api/compare` serves the
 same data as JSON. Covered by `scenario_test.go` and
 `lib/monitor/web/phase3_test.go`.
 
-### Phase 4 — Scale & breadth *(~4+ weeks, optional/enhancement)*
+### Phase 4 — Scale & breadth *(~4+ weeks, optional/enhancement)* — ✅ DONE
 
 - Wire the i2p-java node (dockerfile exists, TODO open) → three-implementation
   topology.
@@ -341,6 +341,41 @@ same data as JSON. Covered by `scenario_test.go` and
 multi-impl views are; router.info publishing is now done (go-i2p writes and
 publishes its RI, accepted by i2pd). **Verify with maintainers** how
 much upstream roadmap exists.
+
+**Completed:**
+- **i2p-java wired into the shared-netDb path and the topology collector.**
+  `lib/i2pjava/sync.go` adds `SyncNetDbToShared`/`SyncSharedToNetDb` (the Java
+  router keeps the same `r<X>/routerInfo-<hash>.dat` layout as i2pd/go-i2p, so
+  it is a straight copy against the `/shared` volume the container already
+  mounts); `syncShared`/`syncNetDb` in [main.go](./main.go) now branch on the
+  `i2pjava` router type and restart Java routers after a sync (Java reads its
+  netDb at startup, like i2pd). The topology collector resolves the Java
+  router.info and netDb paths per implementation, so a Java node contributes
+  its ident hash and netDb membership — a three-implementation graph.
+- **Inferred-edge cap parameterized.** `topology.BuildInput.MaxInferredPerRouter`
+  replaces the hardcoded cap (default `DefaultMaxInferredPerRouter` = 20),
+  threaded through `TopologyService.SetMaxInferred` and exposed as the
+  `-topology-inferred-cap` flag, so a 10-30 router roster can show full netDb
+  adjacency instead of a 20-edge sample. Covered by
+  `TestInferredCapIsParameterized`.
+- **Opt-in force-directed layout.** `-topology-force-layout` selects
+  `layoutForce` (deterministic, seeded from the connectivity ring, observed
+  edges attract harder than inferred) instead of the ring; connected clusters
+  pull together, which is more legible once the inferred cap is raised. The
+  ring stays the default (stable, deterministic). Covered by
+  `lib/monitor/web/phase4_test.go`.
+- **Active latency probe.** Every `Client.Poll` now measures the I2PControl
+  RouterInfo round-trip (`Sample.LatencyMs`) — a fresh active probe each poll,
+  the only end-to-end timing available without an I2P client inside the netnet.
+  It is surfaced as a sortable column on `/`, a field + history column on the
+  router page, a "Control latency (probe)" chart, and `latency_ms` in
+  `/api/status`. Honest about what it measures (control-plane RTT, not tunnel
+  delivery). Covered by `TestPollRecordsLatency`.
+- **Poller timing at scale** is held by the existing design rather than a new
+  mechanism: each router is polled in its own goroutine, cycles never wait for
+  stragglers, and an in-flight router is skipped rather than blocking, so the
+  poll cycle stays under the interval regardless of roster size (the audit's
+  4-router finding generalizes; the all-but-one-timeout model is unchanged).
 
 **Essential vs optional:** Phases 0-2 are essential to the stated target;
 Phase 3 is the bridge from "dashboard" to "analysis tool"; Phase 4 items are

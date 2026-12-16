@@ -35,6 +35,11 @@ type TopologyService struct {
 	poller    *web.Poller
 	collector *Collector
 
+	// maxInferred caps inferred edges per source router in every built
+	// graph. <= 0 selects topology.DefaultMaxInferredPerRouter. Set from the
+	// -topology-inferred-cap flag so large rosters can show full adjacency.
+	maxInferred int
+
 	mu      sync.RWMutex
 	graph   *topology.Graph
 	errs    []string
@@ -56,6 +61,10 @@ func NewTopologyService(cli *client.Client, poller *web.Poller) *TopologyService
 		collector: NewCollector(cli),
 	}
 }
+
+// SetMaxInferred sets the inferred-edge cap applied to every graph this
+// service builds. Call before Start. A value <= 0 keeps the default.
+func (t *TopologyService) SetMaxInferred(n int) { t.maxInferred = n }
 
 // Start launches the refresh loop. The first graph is built synchronously so
 // the very first page load has something to show.
@@ -109,6 +118,7 @@ func (t *TopologyService) refresh(ctx context.Context) {
 
 	statuses := t.poller.Snapshot()
 	in := t.collector.Inputs(cctx, statuses)
+	in.MaxInferredPerRouter = t.maxInferred
 	g := t.collector.BuildFrom(in, statuses)
 
 	t.mu.Lock()

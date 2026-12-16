@@ -105,9 +105,12 @@ The dashboard's per-router table has a **Floodfill** column (configured mode)
 that sorts and filters like the others.
 
 > Java I2P nodes are included for floodfill-configuration coverage across every
-> supported implementation. Java netDb sync is **not** wired into the shared-volume
-> `sync` commands yet, so a Java node bootstraps from its own reseed/seed files
-> and is not part of the shared-netDb publish/distribute path.
+> supported implementation. Java netDb sync **is** wired into the shared-volume
+> `sync` commands: a Java node's netDb is exported to and imported from the
+> shared volume like i2pd's and go-i2p's (Java reads its netDb at startup, so
+> `sync` restarts it to load the freshly synced RouterInfos). A Java node
+> bootstraps from its own reseed/seed files; the shared-netDb path then lets it
+> learn and publish peers across the testnet.
 
 ## Log monitoring
 
@@ -316,7 +319,11 @@ make build && ./bin/go-i2p-testnet   # then: start; add i2pd_router; ...
  - [ ] Reseed via file
  - [ ] Reseed via node (i2pd)
  - [ ] Reseed via node (i2p java)
- - [ ] i2p java router node (startup + config)
+ - [x] i2p java router node (startup + config) — the Java node is launched by
+       `add i2pjava_router`, and its netDb is now wired into the shared-volume
+       `sync`/`sync_shared` path and read by the topology collector (router.info
+       identity + netDb membership), so it participates in the three-implementation
+       topology. Reseed-via-node is still open (it bootstraps from its own seed files).
  - [x] go-i2p RouterInfo publishing — go-i2p now writes its own `router.info`
        and publishes its RouterInfo to peers over the live session (i2pd
        accepts it: `NetDb: RouterInfo added`). Remaining nuance: `sync_shared`

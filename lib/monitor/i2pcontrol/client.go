@@ -118,6 +118,13 @@ type Sample struct {
 	FastPeers         *int64
 	HighCapacityPeers *int64
 	CollectedAt       time.Time
+	// LatencyMs is the measured round-trip time of the RouterInfo RPC that
+	// produced this sample (dial+TLS+request+response), in milliseconds. It
+	// is a fresh active probe every poll — the only end-to-end timing the
+	// harness can get without an I2P client inside the netnet — so the UI
+	// can show control-plane responsiveness per router. nil when the poll
+	// failed.
+	LatencyMs *float64
 }
 
 // Client is a single-router I2PControl JSON-RPC client with token caching.
@@ -430,6 +437,7 @@ func (c *Client) Poll(ctx context.Context) (s *Sample, err error) {
 	}()
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
+	start := time.Now()
 	s, err = c.RouterInfo(ctx)
 	if err != nil {
 		if isTimeoutErr(err) {
@@ -437,6 +445,11 @@ func (c *Client) Poll(ctx context.Context) (s *Sample, err error) {
 		}
 		return nil, err
 	}
+	// Record the measured RPC round-trip as an active latency probe. This is
+	// the wall-clock time of the RouterInfo call above, not a router-reported
+	// value, so it is honest about what it measures (control-plane RTT).
+	rtt := float64(time.Since(start).Milliseconds())
+	s.LatencyMs = &rtt
 	return s, nil
 }
 

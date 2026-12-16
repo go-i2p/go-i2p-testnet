@@ -12,9 +12,11 @@ import (
 )
 
 func sampleAt(t time.Time, peers, active, part *int64, bw *float64) *i2pcontrol.Sample {
+	rtt := 12.0
 	return &i2pcontrol.Sample{
 		CollectedAt: t, KnownPeers: peers, ActivePeers: active,
 		Participating: part, BWInbound1s: bw, BWOutbound1s: bw,
+		LatencyMs: &rtt,
 	}
 }
 
@@ -30,8 +32,8 @@ func TestChartRendersRealPoints(t *testing.T) {
 	}
 	st := &RouterStatus{Name: "r", Impl: "goi2p", State: StateUp, Sample: hist[0], History: hist, LastSeen: base}
 	charts := routerCharts(st)
-	if len(charts) != 3 {
-		t.Fatalf("charts = %d, want peers/tunnels/bandwidth", len(charts))
+	if len(charts) != 4 {
+		t.Fatalf("charts = %d, want peers/tunnels/bandwidth/latency", len(charts))
 	}
 	for _, c := range charts {
 		svg := string(c.SVG())

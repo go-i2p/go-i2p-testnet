@@ -22,6 +22,7 @@ import (
 	"go-i2p-testnet/lib/monitor"
 	"go-i2p-testnet/lib/monitor/dashboard"
 	"go-i2p-testnet/lib/monitor/i2pcontrol"
+	"go-i2p-testnet/lib/monitor/topology"
 	"go-i2p-testnet/lib/monitor/web"
 	"go-i2p-testnet/lib/utils/logger"
 
@@ -58,20 +59,22 @@ var (
 
 	// Dashboard state: one embedded web server polling every router's
 	// I2PControl interface. Started with "start", stopped with "stop"/"exit".
-	i2pControlPassword string
-	dashPoller         *web.Poller
-	dashServer         *web.Server
-	dashTopology       *dashboard.TopologyService
-	dashCollector      *dashboard.Collector
-	dashTunnels        *tunnelService
-	dashCancel         context.CancelFunc
-	dashBindAddr       = "127.0.0.1:8765"
-	dashInsecureTLS    = false
-	dashDisabled       = false
-	dashPollInterval   = 5 * time.Second
-	dashHistorySamples = web.HistorySamples
-	dashRecorder       *web.Recorder
-	dashSessionID      string
+	i2pControlPassword      string
+	dashPoller              *web.Poller
+	dashServer              *web.Server
+	dashTopology            *dashboard.TopologyService
+	dashCollector           *dashboard.Collector
+	dashTunnels             *tunnelService
+	dashCancel              context.CancelFunc
+	dashBindAddr            = "127.0.0.1:8765"
+	dashInsecureTLS         = false
+	dashDisabled            = false
+	dashPollInterval        = 5 * time.Second
+	dashHistorySamples      = web.HistorySamples
+	dashRecorder            *web.Recorder
+	dashSessionID           string
+	dashTopologyInferredCap = topology.DefaultMaxInferredPerRouter
+	dashForceLayout         bool
 )
 
 // cliRouters snapshots the in-memory router list for the dashboard. Callers
@@ -147,6 +150,7 @@ func startDashboard(cli *client.Client, ctx context.Context, dockerDiscovery boo
 	// Topology is rebuilt on its own cadence from live router data, so the
 	// page never blocks on container execs. See dashboard.TopologyService.
 	dashTopology = dashboard.NewTopologyService(cli, dashPoller)
+	dashTopology.SetMaxInferred(dashTopologyInferredCap)
 	dashTopology.Start(ctx)
 
 	// Per-tunnel rows are scraped on their own slower cadence (like
@@ -161,7 +165,8 @@ func startDashboard(cli *client.Client, ctx context.Context, dockerDiscovery boo
 		Tunnels:  dashTunnels.Rows,
 		Sessions: dashTopology.Sessions,
 		// Phase 2: the /history page replays recorded sessions.
-		SessionDir: web.SessionDir,
+		SessionDir:  web.SessionDir,
+		ForceLayout: dashForceLayout,
 		// The event timeline reads the tail of the captured log files on
 		// each page render; logMgr is nil in standalone dashboard mode.
 		Events: func() []web.Event {
@@ -716,6 +721,8 @@ func syncShared(cli *client.Client, ctx context.Context) {
 			err = i2pd.SyncNetDbToShared(cli, ctx, r.ContainerID, sharedVolumeName)
 		case "goi2p":
 			err = goi2pnode.SyncNetDbToShared(cli, ctx, r.ContainerID)
+		case "i2pjava":
+			err = i2pjava.SyncNetDbToShared(cli, ctx, r.ContainerID)
 		}
 		if err != nil {
 			fmt.Printf("Failed to sync netDb from %s to shared volume: %v\n", r.Name, err)
@@ -737,6 +744,8 @@ func syncNetDb(cli *client.Client, ctx context.Context) {
 			err = i2pd.SyncSharedToNetDb(cli, ctx, r.ContainerID, sharedVolumeName)
 		case "goi2p":
 			err = goi2pnode.SyncSharedToNetDb(cli, ctx, r.ContainerID)
+		case "i2pjava":
+			err = i2pjava.SyncSharedToNetDb(cli, ctx, r.ContainerID)
 		}
 		if err != nil {
 			fmt.Printf("Failed to sync netDb to %s: %v\n", r.Name, err)
@@ -758,11 +767,11 @@ func syncNetDb(cli *client.Client, ctx context.Context) {
 		}
 	}
 
-	// i2pd only reads its netDb from disk at startup, so restart the i2pd
-	// routers to make them load the freshly synced RouterInfos. (go-i2p
+	// i2pd and Java only read their netDb from disk at startup, so restart
+	// those routers to make them load the freshly synced RouterInfos. (go-i2p
 	// re-reads its netDb on demand and needs no restart.)
 	for _, r := range routers {
-		if r.Type != "i2pd" {
+		if r.Type != "i2pd" && r.Type != "i2pjava" {
 			continue
 		}
 		timeout := 10 // seconds
@@ -968,6 +977,10 @@ func dashboardFlags(fs *flag.FlagSet) {
 		"how many samples the dashboard keeps per router and for network charts")
 	fs.StringVar(&dashSessionID, "session-id", "",
 		"session file to record into / resume under logs/sessions (default: new session named by start time)")
+	fs.IntVar(&dashTopologyInferredCap, "topology-inferred-cap", topology.DefaultMaxInferredPerRouter,
+		"max netDb-inferred edges per router in the topology graph; raise for large rosters (0 = default)")
+	fs.BoolVar(&dashForceLayout, "topology-force-layout", false,
+		"use a force-directed topology layout instead of the connectivity ring")
 }
 
 func main() {

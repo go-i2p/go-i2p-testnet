@@ -122,5 +122,16 @@ func numI64(v *int64) string {
 	return strconv.FormatInt(*v, 10)
 }
 
+// formatLatency renders a measured control-plane round-trip in milliseconds.
+// It is a probe the harness performs itself, so unlike the router-reported
+// counters it is always available for a router that answered a poll; nil
+// (a failed poll, or a sample from before this field existed) renders "—".
+func formatLatency(v *float64) string {
+	if v == nil {
+		return "—"
+	}
+	return strconv.FormatFloat(*v, 'f', 0, 64) + " ms"
+}
+
 // ptr returns a pointer to v (used for computed durations).
 func ptr(v int64) *int64 { return &v }

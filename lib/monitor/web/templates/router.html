@@ -38,13 +38,14 @@
   <dt>High-capacity peers</dt><dd>{{.HighCapPeers}}</dd>
   <dt>BW in 1s / 15s</dt><dd>{{.BWIn1s}} / {{.BWIn15s}}</dd>
   <dt>BW out 1s / 15s</dt><dd>{{.BWOut1s}} / {{.BWOut15s}}</dd>
+  <dt>Probe latency (I2PControl RTT)</dt><dd>{{.Latency}}</dd>
 </dl>
 <p class="note">"not served by …" means this router's implementation does not expose that
 property over I2PControl at all — it is not a missing measurement or a zero.</p>
 
 <h2>Last {{.Samples}} samples (newest first)</h2>
 <table>
-  <thead><tr><th>Time</th><th>Uptime</th><th>Tun in/out/part</th><th>Peers known/active</th><th>BW in/out 1s</th></tr></thead>
+  <thead><tr><th>Time</th><th>Uptime</th><th>Tun in/out/part</th><th>Peers known/active</th><th>BW in/out 1s</th><th>Probe latency</th></tr></thead>
   <tbody>
   {{range .History}}
     <tr>
@@ -53,9 +54,10 @@ property over I2PControl at all — it is not a missing measurement or a zero.</
       <td>{{.TunIn}} / {{.TunOut}} / {{.TunPart}}</td>
       <td>{{.KnownPeers}} / {{.ActivePeers}}</td>
       <td>{{.BWIn1s}} / {{.BWOut1s}}</td>
+      <td>{{.Latency}}</td>
     </tr>
   {{else}}
-    <tr><td colspan="5">no samples yet</td></tr>
+    <tr><td colspan="6">no samples yet</td></tr>
   {{end}}
   </tbody>
 </table>

@@ -20,6 +20,7 @@ import (
 	"go-i2p-testnet/lib/docker_control"
 	goi2pnode "go-i2p-testnet/lib/go-i2p"
 	"go-i2p-testnet/lib/i2pd"
+	i2pjava "go-i2p-testnet/lib/i2pjava"
 	"go-i2p-testnet/lib/monitor/topology"
 	"go-i2p-testnet/lib/monitor/web"
 
@@ -323,7 +324,12 @@ func (c *Collector) identHash(ctx context.Context, st *web.RouterStatus) string 
 	c.mu.Unlock()
 
 	p := routerInfoPath
-	if st.Impl != ImplI2PD {
+	switch st.Impl {
+	case ImplI2PD:
+		p = routerInfoPath
+	case ImplJava:
+		p = i2pjava.JavaRouterInfoPath
+	default:
 		p = goRouterInfoPath
 	}
 	raw, err := docker_control.ReadFileFromContainerUnarchive(c.cli, ctx, st.ContainerID, p)
@@ -407,7 +413,12 @@ func (c *Collector) netDBHashes(ctx context.Context, st *web.RouterStatus) ([]st
 	c.mu.Unlock()
 
 	dir := netDBDir
-	if st.Impl != ImplI2PD {
+	switch st.Impl {
+	case ImplI2PD:
+		dir = netDBDir
+	case ImplJava:
+		dir = i2pjava.JavaNetDbDir
+	default:
 		dir = goi2pnode.GoI2PNetDbDir
 	}
 	// Print just the file names; the hash is in the name.

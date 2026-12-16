@@ -84,6 +84,153 @@ func layoutRing(names []string) ([]topologyRing, float64, float64, float64) {
 	return out, width, height, radius
 }
 
+// layoutForce places nodes with a deterministic force-directed simulation:
+// connected nodes attract, all nodes repel, and the whole set is re-centered
+// and scaled to fit the canvas. It is opt-in (see ServerConfig.ForceLayout)
+// because the ring layout is simpler and stable; the force layout clusters
+// connected routers together, which is more legible once the inferred-edge
+// cap is raised for a 10-30 router roster.
+//
+// The simulation is fully deterministic: initial positions come from the
+// same connectivity-ordered ring the default uses, so identical graphs
+// produce identical pictures and the page is stable between refreshes.
+func layoutForce(names []string, edges []topology.Edge) ([]topologyRing, float64, float64, float64) {
+	n := len(names)
+	if n == 0 {
+		return nil, ringMinWidth, ringMinHeight, ringMinRadius
+	}
+	// Seed from the ring so the run is deterministic and well-spread.
+	seed, width, height, radius := layoutRing(names)
+	if n == 1 {
+		return seed, width, height, radius
+	}
+	idx := map[string]int{}
+	for i, r := range seed {
+		idx[r.Name] = i
+	}
+	// Build an undirected adjacency with edge weights: observed edges pull
+	// harder than inferred ones, so live sessions cluster tightly.
+	type link struct{ a, b, strength int }
+	var links []link
+	seen := map[string]bool{}
+	for _, e := range edges {
+		ai, okA := idx[e.From]
+		bi, okB := idx[e.To]
+		if !okA || !okB || ai == bi {
+			continue
+		}
+		key := e.From + "\x00" + e.To
+		if e.From > e.To {
+			key = e.To + "\x00" + e.From
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		strength := 1
+		if e.Kind == topology.KindObserved {
+			strength = 3
+		}
+		links = append(links, link{a: ai, b: bi, strength: strength})
+	}
+
+	x := make([]float64, n)
+	y := make([]float64, n)
+	for i, r := range seed {
+		x[i], y[i] = r.X, r.Y
+	}
+	// Ideal edge length scales with canvas size so clusters stay readable.
+	ideal := radius * 0.6
+	repulsion := ideal * ideal
+	const iterations = 120
+	for it := 0; it < iterations; it++ {
+		dx := make([]float64, n)
+		dy := make([]float64, n)
+		// pairwise repulsion
+		for i := 0; i < n; i++ {
+			for j := i + 1; j < n; j++ {
+				ox, oy := x[i]-x[j], y[i]-y[j]
+				d2 := ox*ox + oy*oy
+				if d2 < 1 {
+					d2 = 1
+					ox, oy = 1, 0
+				}
+				f := repulsion / d2
+				d := math.Sqrt(d2)
+				dx[i] += f * ox / d
+				dy[i] += f * oy / d
+				dx[j] -= f * ox / d
+				dy[j] -= f * oy / d
+			}
+		}
+		// spring attraction along edges
+		for _, l := range links {
+			ox, oy := x[l.b]-x[l.a], y[l.b]-y[l.a]
+			d := math.Sqrt(ox*ox + oy*oy)
+			if d < 1 {
+				d = 1
+			}
+			f := (d - ideal) / d * float64(l.strength) * 0.05
+			dx[l.a] += f * ox
+			dy[l.a] += f * oy
+			dx[l.b] -= f * ox
+			dy[l.b] -= f * oy
+		}
+		// cooling schedule: early steps move far, late steps settle
+		step := 1 - float64(it)/float64(iterations)
+		maxMove := radius * 0.1 * step
+		for i := 0; i < n; i++ {
+			mx, my := dx[i], dy[i]
+			m := math.Sqrt(mx*mx + my*my)
+			if m > maxMove && m > 0 {
+				mx, my = mx/m*maxMove, my/m*maxMove
+			}
+			x[i] += mx
+			y[i] += my
+		}
+	}
+
+	// Re-center and scale to fit the canvas with padding so labels fit.
+	// Re-center and scale to fit the canvas with padding so labels fit.
+	minX, minY, maxX, maxY := x[0], y[0], x[0], y[0]
+	for i := 1; i < n; i++ {
+		if x[i] < minX {
+			minX = x[i]
+		}
+		if x[i] > maxX {
+			maxX = x[i]
+		}
+		if y[i] < minY {
+			minY = y[i]
+		}
+		if y[i] > maxY {
+			maxY = y[i]
+		}
+	}
+	pad := 60.0
+	spanX, spanY := maxX-minX, maxY-minY
+	if spanX < 1 {
+		spanX = 1
+	}
+	if spanY < 1 {
+		spanY = 1
+	}
+	// Uniform scale to preserve relative distances.
+	scale := (width - 2*pad) / spanX
+	if s := (height - 2*pad) / spanY; s < scale {
+		scale = s
+	}
+	out := make([]topologyRing, n)
+	for i := 0; i < n; i++ {
+		out[i] = topologyRing{
+			Name: seed[i].Name,
+			X:    pad + (x[i]-minX)*scale + (width-2*pad-(spanX*scale))/2,
+			Y:    pad + (y[i]-minY)*scale + (height-2*pad-(spanY*scale))/2,
+		}
+	}
+	return out, width, height, radius
+}
+
 // decorateRings fills in the per-node display fields from the graph.
 func decorateRings(v *topologyView, g *topology.Graph) {
 	byName := map[string]topology.Node{}

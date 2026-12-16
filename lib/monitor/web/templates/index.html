@@ -51,19 +51,20 @@
       <td>{{.TunIn}} / {{.TunOut}} / {{.TunPart}}</td>
       <td>{{.KnownPeers}} / {{.ActivePeers}}</td>
       <td>{{.BWIn1s}} / {{.BWOut1s}}</td>
+      <td>{{.Latency}}</td>
       <td>{{.LastSeen}}</td>
     </tr>
     {{if or .LastError .Failure}}
     <tr class="{{.StateClass}}">
       <td></td>
-      <td colspan="10" class="err">
+      <td colspan="11" class="err">
         {{if .Failure}}<span class="muted">[{{.Failure}}{{if gt .Failures 1}}, {{.Failures}} in a row{{end}}]</span> {{end}}{{.LastError}}
         {{if .Diagnosis}}<div class="note">Why: {{.Diagnosis}}</div>{{end}}
       </td>
     </tr>
     {{end}}
   {{else}}
-    <tr><td colspan="11">No routers yet — start the testnet and add routers.</td></tr>
+    <tr><td colspan="12">No routers yet — start the testnet and add routers.</td></tr>
   {{end}}
   </tbody>
 </table>

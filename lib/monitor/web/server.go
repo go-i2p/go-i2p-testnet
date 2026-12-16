@@ -77,6 +77,11 @@ type ServerConfig struct {
 	// SessionDir is where recorded sessions live (logs/sessions). It
 	// enables /history and /history.csv; empty disables them.
 	SessionDir string
+	// ForceLayout, when true, places topology nodes with a force-directed
+	// layout (connected clusters pull together) instead of the connectivity
+	// ring. Opt-in via -topology-force-layout; the ring stays the default
+	// because it is deterministic and stable between refreshes.
+	ForceLayout bool
 }
 
 // Server is the embedded dashboard web server.
@@ -316,7 +321,13 @@ func (s *Server) topologyView(g *topology.Graph) topologyView {
 		return names[i] < names[j]
 	})
 	pos := map[string][2]float64{}
-	rings, width, height, _ := layoutRing(names)
+	var rings []topologyRing
+	var width, height float64
+	if s.cfg.ForceLayout {
+		rings, width, height, _ = layoutForce(names, g.Edges)
+	} else {
+		rings, width, height, _ = layoutRing(names)
+	}
 	v.Rings = rings
 	v.Width = width
 	v.Height = height
@@ -398,6 +409,7 @@ type RouterRow struct {
 	BWIn15s       string
 	BWOut1s       string
 	BWOut15s      string
+	Latency       string // measured I2PControl round-trip for the current sample
 	Status        string
 	LastError     string
 	LastSeen      string
@@ -461,6 +473,7 @@ func (s *Server) rowFrom(st *RouterStatus, compact bool) *RouterRow {
 		BWIn15s:       st.missing("bw_inbound_15s", compact),
 		BWOut1s:       st.missing("bw_outbound_1s", compact),
 		BWOut15s:      st.missing("bw_outbound_15s", compact),
+		Latency:       "—",
 		Status:        st.missing("status", compact),
 	}
 	if st.Sample != nil {
@@ -479,6 +492,7 @@ func (s *Server) rowFrom(st *RouterStatus, compact bool) *RouterRow {
 		row.BWIn15s = orStr(valueCellF(st.Impl, "bw_inbound_15s", s.BWInbound15s, compact))
 		row.BWOut1s = orStr(valueCellF(st.Impl, "bw_outbound_1s", s.BWOutbound1s, compact))
 		row.BWOut15s = orStr(valueCellF(st.Impl, "bw_outbound_15s", s.BWOutbound15s, compact))
+		row.Latency = formatLatency(s.LatencyMs)
 		setIf(&row.Status, formatRouterStatus(st.Impl, s.Status))
 	}
 	if st.LastSeen.IsZero() {
@@ -518,6 +532,7 @@ type SampleRow struct {
 	ActivePeers string
 	BWIn1s      string
 	BWOut1s     string
+	Latency     string
 }
 
 func sampleRow(s *i2pcontrol.Sample) SampleRow {
@@ -531,6 +546,7 @@ func sampleRow(s *i2pcontrol.Sample) SampleRow {
 		ActivePeers: numI64(s.ActivePeers),
 		BWIn1s:      formatBytesPerSec(s.BWInbound1s),
 		BWOut1s:     formatBytesPerSec(s.BWOutbound1s),
+		Latency:     formatLatency(s.LatencyMs),
 	}
 }
 
@@ -689,7 +705,7 @@ func sortArgs(r *http.Request) (string, string) {
 var validSortKeys = map[string]bool{
 	"name": true, "state": true, "impl": true, "uptime": true,
 	"peers": true, "tunnels": true, "bw": true, "seen": true, "version": true,
-	"floodfill": true,
+	"floodfill": true, "latency": true,
 }
 
 // sortRows orders the display rows. Health comes first when sorting by state
@@ -714,6 +730,8 @@ func sortRows(rows []*RouterRow, key, dir string) {
 			return firstNumber(a.TunPart) < firstNumber(b.TunPart)
 		case "bw":
 			return firstNumber(a.BWIn1s) < firstNumber(b.BWIn1s)
+		case "latency":
+			return firstNumber(a.Latency) < firstNumber(b.Latency)
 		case "seen":
 			return durationAgo(a.LastSeen) < durationAgo(b.LastSeen)
 		case "version":
@@ -757,6 +775,7 @@ func sortColumns(active, dir string) []sortColumn {
 		{"tunnels", "Tunnels in/out/part"},
 		{"peers", "Peers known/active"},
 		{"bw", "BW in/out (1s)"},
+		{"latency", "Probe latency"},
 		{"seen", "Last seen"},
 	}
 	out := make([]sortColumn, 0, len(specs))
@@ -959,6 +978,9 @@ type apiSample struct {
 	FastPeers         *int64   `json:"fast_peers"`
 	HighCapacityPeers *int64   `json:"high_capacity_peers"`
 	CollectedAt       string   `json:"collected_at"`
+	// LatencyMs is the measured I2PControl round-trip for this sample (an
+	// active probe the harness performs), in milliseconds.
+	LatencyMs *float64 `json:"latency_ms,omitempty"`
 }
 
 type apiRouter struct {
@@ -1035,6 +1057,7 @@ func toAPISample(s *i2pcontrol.Sample) *apiSample {
 		KnownPeers: s.KnownPeers, ActivePeers: s.ActivePeers,
 		FastPeers: s.FastPeers, HighCapacityPeers: s.HighCapacityPeers,
 		CollectedAt: s.CollectedAt.UTC().Format(time.RFC3339),
+		LatencyMs:   s.LatencyMs,
 	}
 }
 

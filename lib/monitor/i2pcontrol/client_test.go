@@ -302,3 +302,54 @@ func TestClosedClient(t *testing.T) {
 		t.Fatal("expected error after Close")
 	}
 }
+
+// TestPollRecordsLatency: the active latency probe. A successful Poll must
+// carry a measured round-trip, and a slow router must show a larger one than
+// a fast one — the value is the harness's own wall-clock measurement, not a
+// router-reported property.
+func TestPollRecordsLatency(t *testing.T) {
+	mk := func(delay time.Duration) *Client {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var req rpcReq
+			json.NewDecoder(r.Body).Decode(&req)
+			switch req.Method {
+			case "Authenticate":
+				writeResult(w, map[string]interface{}{"API": 1, "Token": "tok"})
+			case "RouterInfo":
+				time.Sleep(delay)
+				writeResult(w, map[string]interface{}{"i2p.router.uptime": 1})
+			default:
+				writeError(w, ErrCodeMethodNotFound, "no")
+			}
+		}))
+		t.Cleanup(srv.Close)
+		c, err := New("r", srv.URL, "p", WithTimeout(2*time.Second))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		return c
+	}
+
+	fast, err := mk(0).Poll(context.Background())
+	if err != nil {
+		t.Fatalf("fast poll: %v", err)
+	}
+	if fast.LatencyMs == nil || *fast.LatencyMs < 0 {
+		t.Fatalf("fast poll latency not recorded: %v", fast.LatencyMs)
+	}
+
+	slow, err := mk(60 * time.Millisecond).Poll(context.Background())
+	if err != nil {
+		t.Fatalf("slow poll: %v", err)
+	}
+	if slow.LatencyMs == nil {
+		t.Fatal("slow poll latency not recorded")
+	}
+	if *slow.LatencyMs < 50 {
+		t.Errorf("slow poll latency = %v ms, want >= 50 (the mock slept 60ms)", *slow.LatencyMs)
+	}
+	if *slow.LatencyMs <= *fast.LatencyMs {
+		t.Errorf("slow (%v) should exceed fast (%v)", *slow.LatencyMs, *fast.LatencyMs)
+	}
+}

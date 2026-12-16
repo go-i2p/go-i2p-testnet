@@ -87,6 +87,7 @@ func routerCharts(st *RouterStatus) []Chart {
 	tunPart := make([]*float64, n)
 	bwIn := make([]*float64, n)
 	bwOut := make([]*float64, n)
+	latency := make([]*float64, n)
 
 	for i := range st.History {
 		oldest := st.History[n-1-i] // index into newest-first history
@@ -98,6 +99,7 @@ func routerCharts(st *RouterStatus) []Chart {
 		tunPart[i] = f64p(oldest.Participating)
 		bwIn[i] = oldest.BWInbound1s
 		bwOut[i] = oldest.BWOutbound1s
+		latency[i] = oldest.LatencyMs
 	}
 
 	return []Chart{
@@ -128,6 +130,14 @@ func routerCharts(st *RouterStatus) []Chart {
 				{Name: "out 1s", Color: colorFor(1), Values: bwOut},
 			},
 			FormatValue: formatBytesPerSecValue,
+		},
+		{
+			Title:  "Control latency (probe)",
+			Labels: labels,
+			Series: []Series{
+				{Name: "rpc rtt", Color: colorFor(0), Values: latency},
+			},
+			FormatValue: formatLatencyValue,
 		},
 	}
 }
@@ -210,6 +220,10 @@ func formatCount(v float64) string {
 }
 
 func formatBytesPerSecValue(v float64) string { return formatBytesPerSec(&v) }
+
+// formatLatencyValue renders a chart value (control-plane round-trip in ms)
+// for axis labels and tooltips.
+func formatLatencyValue(v float64) string { return formatLatency(&v) }
 
 func f64p(v *int64) *float64 {
 	if v == nil {

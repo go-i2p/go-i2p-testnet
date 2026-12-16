@@ -1,6 +1,7 @@
 package topology
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -276,5 +277,46 @@ func TestEmptyRosterIsNotAnError(t *testing.T) {
 	}
 	if g.GeneratedAt.IsZero() {
 		t.Error("timestamp missing")
+	}
+}
+
+// TestInferredCapIsParameterized: the inferred-edge cap is a per-BuildInput
+// parameter so a 10-30 router roster can show full adjacency. With the
+// default cap a source that knows 30 peers is capped at
+// DefaultMaxInferredPerRouter and warns; raising the cap lifts the limit and
+// clears the warning.
+func TestInferredCapIsParameterized(t *testing.T) {
+	// One source router plus 30 peers, each with a distinct hash.
+	peers := make([]Node, 0, 30)
+	hashes := make([]string, 0, 30)
+	for i := 0; i < 30; i++ {
+		h := fmt.Sprintf("HASH%040d", i)
+		hashes = append(hashes, h)
+		peers = append(peers, Node{Name: fmt.Sprintf("peer-%02d", i), Hash: h})
+	}
+	nodes := append([]Node{{Name: "src", Hash: "SRCHASH00000000000000000000000000000000000000"}}, peers...)
+	in := BuildInput{
+		Nodes:     nodes,
+		Knowledge: []Knowledge{{Router: "src", Hashes: hashes}},
+	}
+
+	def := Build(in)
+	if def.Inferred != DefaultMaxInferredPerRouter {
+		t.Errorf("default inferred = %d, want %d", def.Inferred, DefaultMaxInferredPerRouter)
+	}
+	if !strings.Contains(strings.Join(def.Warnings, "\n"), "inferred-edge cap") {
+		t.Errorf("expected a cap warning, got %v", def.Warnings)
+	}
+
+	raised := in
+	raised.MaxInferredPerRouter = 50
+	g := Build(raised)
+	if g.Inferred != 30 {
+		t.Errorf("raised inferred = %d, want 30", g.Inferred)
+	}
+	for _, w := range g.Warnings {
+		if strings.Contains(w, "inferred-edge cap") {
+			t.Errorf("raised cap should not warn, got %q", w)
+		}
 	}
 }
