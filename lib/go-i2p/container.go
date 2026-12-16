@@ -40,6 +40,7 @@ func CreateRouterContainer(cli *client.Client, ctx context.Context, routerID int
 			"volumeName": volumeName,
 			"error":      err,
 		}).Error("Failed to create volume")
+		// No volume exists yet, so return an empty volume name.
 		return "", "", fmt.Errorf("error creating volume: %v", err)
 	}
 
@@ -51,7 +52,10 @@ func CreateRouterContainer(cli *client.Client, ctx context.Context, routerID int
 			"volumeName": volumeName,
 			"error":      err,
 		}).Error("Failed to copy config to volume")
-		return "", "", fmt.Errorf("error copying config to volume: %v", err)
+		// Return the volume name so the caller can clean it up: the volume
+		// exists even though the copy failed. (Return order is
+		// containerID, volumeName, err.)
+		return "", volumeName, fmt.Errorf("error copying config to volume: %v", err)
 	}
 
 	// Prepare container configuration. Flags are passed on the command line
@@ -122,7 +126,8 @@ func CreateRouterContainer(cli *client.Client, ctx context.Context, routerID int
 			"containerName": containerName,
 			"error":         err,
 		}).Error("Failed to create container")
-		return volumeName, "", fmt.Errorf("error creating container: %v", err)
+		// Volume exists; return its name (second slot) so the caller cleans it up.
+		return "", volumeName, fmt.Errorf("error creating container: %v", err)
 	}
 
 	// Start the container
@@ -137,7 +142,8 @@ func CreateRouterContainer(cli *client.Client, ctx context.Context, routerID int
 			"containerName": containerName,
 			"error":         err,
 		}).Error("Failed to start container")
-		return volumeName, "", fmt.Errorf("error starting container: %v", err)
+		// Volume exists; return its name (second slot) so the caller cleans it up.
+		return "", volumeName, fmt.Errorf("error starting container: %v", err)
 	}
 
 	log.WithFields(map[string]interface{}{

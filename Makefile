@@ -11,8 +11,11 @@ BINARY_DIR=bin
 # Build directory
 BUILD_DIR=bin
 
-# Main packages
-MAIN1=main.go
+# Main packages. Build the whole main package, not just main.go: the CLI's
+# scenario runner, router lifecycle helpers and tunnel service live in sibling
+# files (scenario.go, scenario_routers.go, tunnel_service.go) that a
+# single-file build would omit, breaking `make build`.
+MAIN1=.
 # Targets
 .PHONY: all build clean test run dashboard install uninstall
 

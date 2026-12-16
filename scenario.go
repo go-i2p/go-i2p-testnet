@@ -133,7 +133,9 @@ func runScenarioStep(cli *client.Client, ctx context.Context, st scenarioStep) e
 		if running {
 			return fmt.Errorf("testnet is already running")
 		}
-		start(cli, ctx)
+		if err := start(cli, ctx); err != nil {
+			return fmt.Errorf("start failed: %w", err)
+		}
 		if !dashDisabled {
 			if err := startDashboard(cli, ctx, false); err != nil {
 				return fmt.Errorf("dashboard failed to start: %w", err)

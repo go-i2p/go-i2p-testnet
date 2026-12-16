@@ -158,11 +158,12 @@ func startDashboard(cli *client.Client, ctx context.Context, dockerDiscovery boo
 	dashTunnels.Start(ctx)
 
 	srv, err := web.NewServer(web.ServerConfig{
-		BindAddr: dashBindAddr,
-		Poller:   dashPoller,
-		Topology: dashTopology.Graph,
-		Tunnels:  dashTunnels.Rows,
-		Sessions: dashTopology.Sessions,
+		BindAddr:     dashBindAddr,
+		Poller:       dashPoller,
+		PollInterval: dashPollInterval,
+		Topology:     dashTopology.Graph,
+		Tunnels:      dashTunnels.Rows,
+		Sessions:     dashTopology.Sessions,
 		// Phase 2: the /history page replays recorded sessions.
 		SessionDir:  web.SessionDir,
 		ForceLayout: dashForceLayout,
@@ -368,8 +369,10 @@ func nextRouterID() int {
 	return nextRouterIDCounter
 }
 
-// addCreated is the single tracking point for new routers.
-// Callers must hold mu.
+// addCreated is the single tracking point for a fully-created router. The
+// config volume is tracked separately (trackVolume) at the moment it is
+// created, so a router add that fails after the volume exists still has the
+// volume cleaned up. Callers must hold mu.
 func addCreated(r Router) {
 	log.WithFields(map[string]interface{}{
 		"name":        r.Name,
@@ -378,17 +381,31 @@ func addCreated(r Router) {
 	}).Debug("Tracking new router")
 	routers = append(routers, r)
 	createdContainers = append(createdContainers, r.ContainerID)
-	createdVolumes = append(createdVolumes, r.VolumeName)
 }
 
-func start(cli *client.Client, ctx context.Context) {
+// trackVolume records a created volume for cleanup. Callers must hold mu and
+// call it as soon as the volume exists, before any later step that can fail.
+func trackVolume(volumeName string) {
+	if volumeName == "" {
+		return
+	}
+	createdVolumes = append(createdVolumes, volumeName)
+}
+
+// start brings up the testnet's shared Docker resources (network + shared
+// volume). It returns an error rather than calling log.Fatalf so the caller
+// keeps control: a fatal exit here would skip the deferred cleanup and orphan
+// the network that was just created. On a partial failure the resources that
+// were created are tracked for cleanup and running is left false.
+func start(cli *client.Client, ctx context.Context) error {
 	log.Debug("Starting testnet initialization")
 	// Create Docker network
 	networkName := NETWORK
 	log.WithField("networkName", networkName).Debug("Creating Docker network")
 	networkID, err := docker_control.CreateDockerNetwork(cli, ctx, networkName)
 	if err != nil {
-		log.WithError(err).Fatal("Failed to create Docker network")
+		log.WithError(err).Error("Failed to create Docker network")
+		return fmt.Errorf("creating Docker network: %w", err)
 	}
 	log.WithFields(map[string]interface{}{
 		"networkName": networkName,
@@ -399,13 +416,23 @@ func start(cli *client.Client, ctx context.Context) {
 	log.Debug("Creating shared volume")
 	sharedVolumeName, err = docker_control.CreateSharedVolume(cli, ctx)
 	if err != nil {
-		log.Fatalf("error creating shared volume: %v", err)
+		log.WithError(err).Error("error creating shared volume")
+		// The network was created but the volume was not. Remove the network
+		// now (running is still false, so the caller's deferred cleanup would
+		// otherwise skip it and orphan the network). Best-effort: log any
+		// removal failure but still return the volume error, which is the
+		// actionable one.
+		if rmErr := cli.NetworkRemove(ctx, networkName); rmErr != nil {
+			log.WithError(rmErr).Error("failed to remove network after shared-volume failure")
+		}
+		return fmt.Errorf("creating shared volume: %w", err)
 	}
 	mu.Lock()
 	createdVolumes = append(createdVolumes, sharedVolumeName)
-	mu.Unlock()
 	running = true
+	mu.Unlock()
 	log.WithField("volumeName", sharedVolumeName).Debug("Successfully created shared volume")
+	return nil
 }
 
 func status(cli *client.Client, ctx context.Context) {
@@ -554,6 +581,12 @@ func addGOI2PRouter(cli *client.Client, ctx context.Context, floodfillMode bool)
 	// Create the container
 	log.Debug("Creating router container")
 	containerID, volumeID, err := goi2pnode.CreateRouterContainer(cli, ctx, routerID, nextIP, NETWORK, configData, floodfillMode)
+	// Track the config volume as soon as it exists, even if the container
+	// step failed partway: CreateRouterContainer returns the volume name on
+	// its post-creation error paths, so cleanup still removes it.
+	if volumeID != "" {
+		trackVolume(volumeID)
+	}
 	if err != nil {
 		log.WithError(err).Error("Failed to create router container")
 		return err
@@ -617,6 +650,9 @@ func addI2PDRouter(cli *client.Client, ctx context.Context, floodfillMode bool) 
 		}).Error("Failed to create volume")
 		return err
 	}
+	// Track the volume now, before the copy/container steps that can fail, so
+	// a partially-added router's volume is still cleaned up.
+	trackVolume(volumeName)
 
 	// Copy configuration to volume
 	err = i2pd.CopyConfigToVolume(cli, ctx, volumeName, configData)
@@ -678,6 +714,8 @@ func addI2PJavaRouter(cli *client.Client, ctx context.Context, floodfillMode boo
 		log.WithError(err).Error("Failed to create Java config volume")
 		return err
 	}
+	// Track the volume now, before the copy/container steps that can fail.
+	trackVolume(volumeName)
 
 	if err := i2pjava.CopyConfigToVolume(cli, ctx, volumeName, configData); err != nil {
 		log.WithError(err).Error("Failed to copy Java config to volume")
@@ -1047,28 +1085,38 @@ func main() {
 		return
 	}
 
+	// Capture router logs to per-router files under ./logs. This is wired
+	// before both the scenario and interactive paths: the scenario runner's
+	// add/stop steps call logMgr (StartCapture/StopAll), so it must be
+	// non-nil there too, and a scenario run should produce the same captured
+	// logs as typing the commands by hand. Standalone dashboard mode returned
+	// above and deliberately leaves logMgr nil (it has no containers to
+	// capture; the dashboard reads logs written by a prior CLI run).
+	logMgr = monitor.NewLogManager(cli, "logs")
+	// Routers may echo this password in their own (captured) logs; scrub it.
+	logMgr.SetSecrets(i2pControlPassword)
+
 	// Scenario mode: run a scripted scenario non-interactively, then exit.
 	// The same lifecycle functions the interactive loop uses are invoked, so
 	// a scenario produces exactly the same containers, logs and session
 	// recording as typing the commands by hand.
 	if *script != "" {
-		if err := runScenario(cli, ctx, *script); err != nil {
-			log.WithError(err).Error("scenario failed")
+		// F-03: keep err in scope so a failing scenario is reflected in the
+		// process exit code (runScenario returns an error on the first
+		// failing step; automation and CI gate on that).
+		scenarioErr := runScenario(cli, ctx, *script)
+		if scenarioErr != nil {
+			log.WithError(scenarioErr).Error("scenario failed")
 		}
 		if running {
 			stopScenarioTestnet(cli, ctx)
 		}
 		stopDashboard()
-		if err != nil {
+		if scenarioErr != nil {
 			os.Exit(1)
 		}
 		return
 	}
-
-	// Capture router logs to per-router files under ./logs
-	logMgr = monitor.NewLogManager(cli, "logs")
-	// Routers may echo this password in their own (captured) logs; scrub it.
-	logMgr.SetSecrets(i2pControlPassword)
 
 	// Ensure cleanup is performed on exit
 	defer func() {
@@ -1098,6 +1146,16 @@ func main() {
 		log.WithError(err).Fatal("Failed to initialize readline")
 	}
 	defer rl.Close()
+	// A SIGINT/SIGTERM closes the readline instance, which unblocks the
+	// pending Readline call so the loop exits and the deferred cleanup runs.
+	// Without this, signals delivered to sigs would never wake a blocked
+	// Readline, and (with piped stdin) an EOF would fall through to a wait
+	// that never receives a signal and hangs forever.
+	go func() {
+		<-sigs
+		fmt.Println("\nReceived interrupt signal. Initiating cleanup...")
+		rl.Close()
+	}()
 	log.Debug("Starting command loop")
 	fmt.Println("Logging is available, check README.md for details. Set env DEBUG_TESTNET to debug, warn or error")
 	for {
@@ -1120,8 +1178,9 @@ func main() {
 		case "start":
 			if running {
 				fmt.Println("Testnet is already running")
+			} else if err := start(cli, ctx); err != nil {
+				fmt.Printf("failed to start testnet: %v\n", err)
 			} else {
-				start(cli, ctx)
 				if !dashDisabled {
 					if err := startDashboard(cli, ctx, false); err != nil {
 						fmt.Printf("dashboard failed to start: %v\n", err)
@@ -1291,6 +1350,10 @@ func main() {
 			if running {
 				logMgr.StopAll()
 				cleanup(cli, ctx, createdContainers, createdVolumes, NETWORK)
+				// Clear running so the deferred cleanup on return does not
+				// repeat StopAll/cleanup (which would log spurious "failed to
+				// remove" errors for already-removed resources).
+				running = false
 			}
 			return
 
@@ -1369,9 +1432,8 @@ func main() {
 		}
 	}
 
-	// Wait for interrupt signal to gracefully shutdown
-	<-sigs
-	fmt.Println("\nReceived interrupt signal. Initiating cleanup...")
+	// The loop exits on EOF (piped stdin) or after a signal closed readline
+	// (see the signal goroutine above). Deferred cleanup runs on return.
 }
 
 func showHelp() {

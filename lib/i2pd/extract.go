@@ -11,25 +11,6 @@ import (
 	"github.com/go-i2p/common/router_info"
 )
 
-// GetRouterInfoWithFilename extracts RouterInfo and returns it with the routerInfoString and filename
-func GetRouterInfoWithFilename(cli *client.Client, ctx context.Context, containerID string) (*router_info.RouterInfo, string, string, error) {
-	routerInfoString, err := docker_control.ReadFileFromContainer(cli, ctx, containerID, I2PDDataDir+"/router.info")
-	if err != nil {
-		return nil, "", "", err
-	}
-	ri, _, err := router_info.ReadRouterInfo([]byte(routerInfoString))
-	if err != nil {
-		return nil, "", "", err
-	}
-	identHash, err := ri.IdentHash()
-	if err != nil {
-		return nil, "", "", err
-	}
-	encodedHash := base64.EncodeToString(identHash[:])
-	filename := "routerInfo-" + encodedHash + ".dat"
-	return &ri, routerInfoString, filename, nil
-}
-
 // GetRouterInfoWithFilenameRaw extracts RouterInfo and returns the raw routerInfoString,
 // the netDb filename and the netDb subdirectory. i2pd only writes router.info a few
 // seconds after startup, so extraction is retried for a while before giving up.

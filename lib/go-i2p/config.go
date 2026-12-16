@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/client"
@@ -149,10 +150,23 @@ netdb:
 i2pcontrol:
   enabled: true
   address: "0.0.0.0:7650"
-  password: "` + i2pControlPassword + `"
+  password: "` + yamlEscapeDoubleQuoted(i2pControlPassword) + `"
   use_https: false
   # The testnet bridge is internal-only; go-i2p requires this explicit
   # opt-in for a non-loopback plaintext bind instead of silently allowing it.
   allow_plaintext_non_loopback: true
 `
+}
+
+// yamlEscapeDoubleQuoted escapes a value for embedding inside a YAML
+// double-quoted scalar. The I2PControl password comes from an operator-set
+// environment variable and may contain a double quote or backslash, which
+// would otherwise terminate the scalar early and make the router fail to
+// parse its config (I2PControl never comes up, and the dashboard shows the
+// router down with no obvious cause). Backslash must be escaped first so the
+// quote escape is not double-processed.
+func yamlEscapeDoubleQuoted(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `"`, `\"`)
+	return s
 }

@@ -146,6 +146,14 @@ type Poller struct {
 	running bool
 	stop    chan struct{}
 	done    chan struct{}
+
+	// polls tracks in-flight per-router poll goroutines. Stop waits on it
+	// after the loop exits so no goroutine writes to the recorder (or the
+	// status map) after Stop returns — otherwise the caller closing the
+	// session recorder immediately after Stop races with a late
+	// RecordSample, silently dropping the last sample and possibly leaving a
+	// torn JSONL line.
+	polls sync.WaitGroup
 }
 
 // NewPoller creates a poller. interval is how often all routers are
@@ -290,6 +298,12 @@ func (p *Poller) Stop() {
 	close(stopCh)
 	<-doneCh
 
+	// The loop has exited, so no new poll goroutines can be dispatched
+	// (dispatch runs synchronously inside the loop). Drain the ones already
+	// in flight before returning so the caller can close the session recorder
+	// without racing a late RecordSample.
+	p.polls.Wait()
+
 	p.mu.Lock()
 	for _, c := range p.clients {
 		c.Close()
@@ -407,7 +421,9 @@ func (p *Poller) dispatch(ctx context.Context) {
 		}
 		p.mu.Unlock()
 
+		p.polls.Add(1)
 		go func(name string, cl *i2pcontrol.Client, st *RouterStatus) {
+			defer p.polls.Done()
 			defer func() {
 				p.mu.Lock()
 				p.inFlight[name] = false
