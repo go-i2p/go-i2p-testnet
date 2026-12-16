@@ -70,6 +70,10 @@ type Recorder struct {
 
 	// lastEventAt suppresses re-recording events already in the file.
 	lastEventAt time.Time
+
+	// readOnly is set by OpenSessionReader: the file is opened for reading
+	// only, no meta record is written, and the Record* methods are no-ops.
+	readOnly bool
 }
 
 // OpenSessionRecorder opens (creating if needed) the session file for the
@@ -94,6 +98,27 @@ func OpenSessionRecorder(dir, sessionID string, meta map[string]string) (*Record
 	r.meta = &SessionMeta{ID: sessionID, StartedAt: time.Now(), Notes: meta}
 	// Best-effort: a failed meta write must not kill the dashboard.
 	_ = r.write(SessionRecord{Kind: "meta", At: r.meta.StartedAt})
+	return r, nil
+}
+
+// OpenSessionReader opens an existing session file for reading only: it never
+// creates the file, never writes a meta record, and its Record* methods are
+// no-ops. The read-only dashboard pages (/history, /compare, /api/*) use this
+// so that GET requests do not mutate or grow the session file, and a probe of
+// a nonexistent session id does not litter SessionDir with empty files.
+func OpenSessionReader(dir, sessionID string) (*Recorder, error) {
+	path := filepath.Join(dir, sessionID+".jsonl")
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	r := &Recorder{
+		path:     path,
+		f:        f,
+		samples:  map[string][]*i2pcontrol.Sample{},
+		readOnly: true,
+	}
+	r.load()
 	return r, nil
 }
 
@@ -142,8 +167,12 @@ func (r *Recorder) load() {
 	}
 }
 
-// write appends one record. Callers hold r.mu.
+// write appends one record. Callers hold r.mu. A read-only recorder has no
+// encoder, so writes are dropped rather than panicking.
 func (r *Recorder) write(rec SessionRecord) error {
+	if r.readOnly {
+		return nil
+	}
 	return r.enc.Encode(&rec)
 }
 
@@ -326,14 +355,6 @@ func SummarizeSession(dir, id string) *SessionSummary {
 	}
 	sum.Routers = len(routers)
 	return sum
-}
-
-// formatSessionTime renders a session timestamp for display.
-func formatSessionTime(t time.Time) string {
-	if t.IsZero() {
-		return "unknown"
-	}
-	return t.Local().Format("2006-01-02 15:04:05")
 }
 
 // sessionIDShape guards against path traversal in user-supplied session IDs.

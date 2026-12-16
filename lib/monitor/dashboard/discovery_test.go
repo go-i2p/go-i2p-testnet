@@ -3,13 +3,12 @@ package dashboard
 import (
 	"testing"
 
-	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/network"
 )
 
-func dockerContainer(id, name, image, ip string, attached bool) types.Container {
-	c := types.Container{ID: id, Image: image, Names: []string{name}}
+func dockerContainer(id, name, image, ip string, attached bool) container.Summary {
+	c := container.Summary{ID: id, Image: image, Names: []string{name}}
 	if attached {
 		c.NetworkSettings = &container.NetworkSettingsSummary{Networks: map[string]*network.EndpointSettings{}}
 		if ip != "" {
@@ -23,7 +22,7 @@ func dockerContainer(id, name, image, ip string, attached bool) types.Container 
 // untested: standalone dashboard mode builds its whole roster from Docker with
 // no router list in memory.
 func TestSelectRoutersFromContainerList(t *testing.T) {
-	list := []types.Container{
+	list := []container.Summary{
 		dockerContainer("c1", "/router-i2pd-1", "i2pd-node", "172.28.0.2", true),
 		dockerContainer("c2", "/router-i2pd-2", "i2pd-node", "172.28.0.3", true),
 		dockerContainer("c3", "/router-goi2p-4", "go-i2p-node", "172.28.0.5", true),
@@ -51,7 +50,7 @@ func TestSelectRoutersFromContainerList(t *testing.T) {
 // TestSelectRoutersSkipsUnattached: a router that is not on the testnet bridge
 // has no address the dashboard can dial, so it must not be polled.
 func TestSelectRoutersSkipsUnattached(t *testing.T) {
-	list := []types.Container{
+	list := []container.Summary{
 		dockerContainer("c1", "/router-i2pd-1", "i2pd-node", "172.28.0.2", true),
 		dockerContainer("c2", "/router-i2pd-2", "i2pd-node", "", true),          // attached, no address yet
 		dockerContainer("c3", "/router-i2pd-3", "i2pd-node", "10.0.0.9", false), // on some other network
@@ -65,7 +64,7 @@ func TestSelectRoutersSkipsUnattached(t *testing.T) {
 // TestSelectRoutersIgnoresStoppedWithoutNetwork: a container listed with All:true
 // that has no network settings at all must not crash or be polled.
 func TestSelectRoutersIgnoresStoppedWithoutNetwork(t *testing.T) {
-	got := SelectRouters([]types.Container{{ID: "x", Names: []string{"/router-i2pd-9"}, Image: "i2pd-node"}}, "go-i2p-testnet")
+	got := SelectRouters([]container.Summary{{ID: "x", Names: []string{"/router-i2pd-9"}, Image: "i2pd-node"}}, "go-i2p-testnet")
 	if len(got) != 0 {
 		t.Errorf("want no routers, got %+v", got)
 	}

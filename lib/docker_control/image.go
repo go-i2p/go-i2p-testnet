@@ -10,7 +10,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/docker/docker/api/types"
+	"github.com/docker/docker/api/types/build"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/client"
 	"go-i2p-testnet/lib/dockerfiles"
@@ -99,7 +99,7 @@ func BuildDockerImage(cli *client.Client, ctx context.Context, imageName, docker
 
 	// Use the in-memory tar archive as the build context
 	log.Debug("Initiating Docker image build")
-	buildOptions := types.ImageBuildOptions{
+	buildOptions := build.ImageBuildOptions{
 		Tags:       []string{imageName},
 		Dockerfile: "Dockerfile",
 		Remove:     true,

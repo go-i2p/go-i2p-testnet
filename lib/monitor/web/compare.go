@@ -87,14 +87,14 @@ func (s *Server) handleCompare(w http.ResponseWriter, r *http.Request) {
 	}
 	view.SessionA, view.SessionB = a, b
 
-	recA, err := OpenSessionRecorder(s.cfg.SessionDir, a, nil)
+	recA, err := OpenSessionReader(s.cfg.SessionDir, a)
 	if err != nil {
 		view.Note = "cannot read session " + a + ": " + err.Error()
 		s.render(w, "compare.html", view)
 		return
 	}
 	defer recA.Close()
-	recB, err := OpenSessionRecorder(s.cfg.SessionDir, b, nil)
+	recB, err := OpenSessionReader(s.cfg.SessionDir, b)
 	if err != nil {
 		view.Note = "cannot read session " + b + ": " + err.Error()
 		s.render(w, "compare.html", view)
@@ -164,7 +164,8 @@ type seriesStats struct {
 func seriesStatsOf(history []*NetworkTotals, pick func(*NetworkTotals) *float64) seriesStats {
 	var st seriesStats
 	var sum float64
-	for i, n := range history {
+	var count int
+	for _, n := range history {
 		v := pick(n)
 		if v == nil {
 			continue
@@ -178,11 +179,22 @@ func seriesStatsOf(history []*NetworkTotals, pick func(*NetworkTotals) *float64)
 		if *v > st.max {
 			st.max = *v
 		}
+		// Divide by the number of values actually summed, not by the index
+		// into the full history: a nil gap would otherwise deflate the mean.
 		sum += *v
-		st.mean = sum / float64(i+1)
+		count++
+		st.mean = sum / float64(count)
 	}
 	return st
 }
+
+// compareMaxPoints bounds the x-axis resolution of a comparison chart. The
+// axis is seconds-since-session-start, so a one-slot-per-second axis would
+// allocate ~86k points for a single day of history (and six charts per page)
+// regardless of how few samples exist. Bucketing to a fixed point count keeps
+// the page cheap for long sessions while staying well above what the SVG can
+// actually draw.
+const compareMaxPoints = 240
 
 // compareChart overlays one series from both sessions on a shared x axis of
 // seconds-since-session-start. Each session gets its own colour so the two
@@ -205,25 +217,40 @@ func compareChart(title string, netA, netB []*NetworkTotals, series string, pick
 			maxSec = v.sec
 		}
 	}
-	n := maxSec + 1
+
+	// Bucket width in seconds, chosen so the axis never exceeds
+	// compareMaxPoints slots. bucketSec is at least 1, so short sessions keep
+	// their per-second resolution.
+	bucketSec := (maxSec + compareMaxPoints) / compareMaxPoints
+	if bucketSec < 1 {
+		bucketSec = 1
+	}
+	n := maxSec/bucketSec + 1
+
 	labels := make([]string, n)
 	for i := range labels {
-		labels[i] = fmt.Sprintf("%dm", i/60)
+		labels[i] = fmt.Sprintf("%dm", (i*bucketSec)/60)
 	}
-	seriesA := make([]*float64, n)
-	for _, v := range valsA {
-		seriesA[v.sec] = &v.val
-	}
-	seriesB := make([]*float64, n)
-	for _, v := range valsB {
-		seriesB[v.sec] = &v.val
+	// Place each sample in its bucket, keeping the last sample seen in a
+	// bucket (alignedSeries is sorted ascending, so later overwrites earlier).
+	place := func(vals []alignedPoint) []*float64 {
+		out := make([]*float64, n)
+		for _, v := range vals {
+			b := v.sec / bucketSec
+			if b >= n {
+				b = n - 1
+			}
+			val := v.val
+			out[b] = &val
+		}
+		return out
 	}
 	return Chart{
 		Title:  title,
 		Labels: labels,
 		Series: []Series{
-			{Name: series + " (A)", Color: colorFor(0), Values: seriesA},
-			{Name: series + " (B)", Color: colorFor(3), Values: seriesB},
+			{Name: series + " (A)", Color: colorFor(0), Values: place(valsA)},
+			{Name: series + " (B)", Color: colorFor(3), Values: place(valsB)},
 		},
 		FormatValue: format,
 	}
@@ -288,14 +315,14 @@ func (s *Server) handleAPICompare(w http.ResponseWriter, r *http.Request) {
 		enc.Encode(map[string]string{"error": "bad session id"})
 		return
 	}
-	recA, err := OpenSessionRecorder(s.cfg.SessionDir, a, nil)
+	recA, err := OpenSessionReader(s.cfg.SessionDir, a)
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		enc.Encode(map[string]string{"error": "cannot read session: " + err.Error()})
 		return
 	}
 	defer recA.Close()
-	recB, err := OpenSessionRecorder(s.cfg.SessionDir, b, nil)
+	recB, err := OpenSessionReader(s.cfg.SessionDir, b)
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		enc.Encode(map[string]string{"error": "cannot read session: " + err.Error()})

@@ -203,9 +203,7 @@ func (c *Collector) Inputs(ctx context.Context, statuses []*web.RouterStatus) to
 		if len(r.hashes) > 0 {
 			in.Knowledge = append(in.Knowledge, topology.Knowledge{Router: r.name, Hashes: r.hashes})
 		}
-		for _, s := range r.sessions {
-			in.Sessions = append(in.Sessions, s)
-		}
+		in.Sessions = append(in.Sessions, r.sessions...)
 	}
 	in.Nodes = nodes
 
@@ -323,7 +321,7 @@ func (c *Collector) identHash(ctx context.Context, st *web.RouterStatus) string 
 	}
 	c.mu.Unlock()
 
-	p := routerInfoPath
+	var p string
 	switch st.Impl {
 	case ImplI2PD:
 		p = routerInfoPath
@@ -412,7 +410,7 @@ func (c *Collector) netDBHashes(ctx context.Context, st *web.RouterStatus) ([]st
 	}
 	c.mu.Unlock()
 
-	dir := netDBDir
+	var dir string
 	switch st.Impl {
 	case ImplI2PD:
 		dir = netDBDir
@@ -675,18 +673,4 @@ func parseTunnelLine(line string) (hash, status, bytes string) {
 		return hash, status, bytes
 	}
 	return "", "", ""
-}
-
-// webconsolePeers reads i2pd's netDb via I2PControl-knownpeers/activepeers
-// are not served, so we count peer RouterInfos from the netDb directory as
-// a proxy for known peers. Fast/high-capacity peers are not exposed by
-// i2pd 2.56 at all.
-func (c *Collector) webconsolePeers(ctx context.Context, st *web.RouterStatus) (knownPeers *int64) {
-	if st.ContainerID == "" || c.cli == nil || st.Impl != ImplI2PD {
-		return nil
-	}
-	// known_peers comes from I2PControl (netdb.knownpeers) when served;
-	// for i2pd it is served, so we don't need webconsole for it.
-	// fast_peers and high_capacity_peers are not served by i2pd at all.
-	return nil
 }

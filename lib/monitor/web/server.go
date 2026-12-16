@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"go-i2p-testnet/lib/monitor/i2pcontrol"
@@ -86,10 +87,15 @@ type ServerConfig struct {
 
 // Server is the embedded dashboard web server.
 type Server struct {
-	cfg     ServerConfig
-	mux     *http.ServeMux
-	httpc   *http.Server
-	pages   *template.Template
+	cfg   ServerConfig
+	mux   *http.ServeMux
+	httpc *http.Server
+	pages *template.Template
+
+	// mu guards ln, which Serve writes and Addr reads: the caller starts
+	// Serve in a goroutine and may ask for the address from another.
+	mu      sync.Mutex
+	ln      net.Listener
 	started time.Time
 }
 
@@ -169,6 +175,9 @@ func (s *Server) Serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	s.mu.Lock()
+	s.ln = ln
+	s.mu.Unlock()
 	errc := make(chan error, 1)
 	go func() { errc <- s.httpc.Serve(ln) }()
 	select {
@@ -182,8 +191,16 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 }
 
-// Addr returns the actual bound address (useful when port 0 was requested).
-func (s *Server) Addr() string { return s.httpc.Addr }
+// Addr returns the actual bound address, which differs from the configured
+// BindAddr when port 0 was requested. It is empty until Serve has listened.
+func (s *Server) Addr() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ln == nil {
+		return s.cfg.BindAddr
+	}
+	return s.ln.Addr().String()
+}
 
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/healthz" {
@@ -882,8 +899,6 @@ func durationAgo(s string) float64 {
 	case "just now":
 		return 0
 	}
-	// "5s ago", "2m ago", or an absolute timestamp; only the relative forms
-	// need to order meaningfully.
 	if strings.HasSuffix(s, "ago") {
 		v, ok := parseDisplayNumber(s)
 		if ok {
@@ -891,6 +906,17 @@ func durationAgo(s string) float64 {
 				return v * 60
 			}
 			return v
+		}
+	}
+	// formatAgo switches to an absolute timestamp once a router is more than
+	// an hour old. Those must still order correctly: treating them as
+	// unparseable (-1) sorted a three-day-old router ahead of a fresh one.
+	for _, layout := range []string{"2006-01-02 15:04:05 MST", "2006-01-02 15:04:05 -0700 MST"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			if d := time.Since(t).Seconds(); d >= 0 {
+				return d
+			}
+			return 0
 		}
 	}
 	return -1

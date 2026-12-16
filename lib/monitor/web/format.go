@@ -2,9 +2,15 @@ package web
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"time"
 )
+
+// byteUnits are the binary-prefix letters used by formatBytesValue. The list
+// is long enough that a router reporting an absurd bandwidth still lands on a
+// real unit instead of running off the end of the string.
+const byteUnits = "KMGTPE"
 
 func formatBytesPerSec(v *float64) string {
 	if v == nil {
@@ -21,18 +27,30 @@ func formatBytesValue(val float64) string {
 		return fmt.Sprintf("%.0f B", val)
 	}
 	div, exp := float64(unit), 0
-	for n := val / unit; n >= unit && exp < 4; n /= unit {
+	// exp must stay inside byteUnits: a router-supplied bandwidth can be any
+	// JSON number, and indexing past the end of the unit string panics the
+	// page render.
+	for n := val / unit; n >= unit && exp < len(byteUnits)-1; n /= unit {
 		div *= unit
 		exp++
 	}
-	return fmt.Sprintf("%.1f %ciB", val/div, "KMGT"[exp])
+	return fmt.Sprintf("%.1f %ciB", val/div, byteUnits[exp])
 }
+
+// maxDurationMs is the largest uptime_ms that still fits in a time.Duration
+// (nanoseconds). Routers report this field, so a bogus larger value would
+// overflow the multiplication and render a negative or zero uptime.
+const maxDurationMs = int64(math.MaxInt64 / int64(time.Millisecond))
 
 func formatDuration(ms *int64) string {
 	if ms == nil {
 		return "—"
 	}
-	d := time.Duration(*ms) * time.Millisecond
+	v := *ms
+	if v > maxDurationMs {
+		v = maxDurationMs
+	}
+	d := time.Duration(v) * time.Millisecond
 	if d < time.Minute {
 		return fmt.Sprintf("%ds", int(d.Seconds()))
 	}

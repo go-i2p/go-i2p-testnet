@@ -157,11 +157,15 @@ func (t *TopologyService) Graph(ctx context.Context) *topology.Graph {
 	t.mu.RUnlock()
 
 	if g != nil {
-		// Copy the slice headers so a concurrent refresh cannot resize what a
-		// caller is rendering.
+		// Copy the slices so a concurrent refresh cannot resize what a caller
+		// is rendering. Warnings must be cloned, not just copied by header:
+		// g.Warnings usually has spare capacity (Build/BuildFrom append to
+		// it), so appending errs in place would write into the shared backing
+		// array and race with every other concurrent reader of the same graph.
 		out := *g
 		out.Nodes = append([]topology.Node(nil), g.Nodes...)
 		out.Edges = append([]topology.Edge(nil), g.Edges...)
+		out.Warnings = append([]string(nil), g.Warnings...)
 		out.Warnings = append(out.Warnings, errs...)
 		return &out
 	}

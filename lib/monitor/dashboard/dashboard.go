@@ -21,7 +21,6 @@ import (
 	"go-i2p-testnet/lib/monitor/web"
 	"go-i2p-testnet/lib/utils/logger"
 
-	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/client"
 )
@@ -254,7 +253,7 @@ func RoutersFromDocker(cli *client.Client, networkName string) func() []Router {
 // roster when its name is a testnet router name and it holds an address on the
 // testnet network; everything else is ignored, including unrelated containers
 // that happen to be running on the host.
-func SelectRouters(list []types.Container, networkName string) []Router {
+func SelectRouters(list []container.Summary, networkName string) []Router {
 	var out []Router
 	for _, c := range list {
 		name := ""

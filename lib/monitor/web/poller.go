@@ -274,18 +274,23 @@ func (p *Poller) Start(ctx context.Context) {
 	go p.loop(ctx, p.stop, p.done)
 }
 
-// Stop halts the polling loop and waits for it to exit.
+// Stop halts the polling loop and waits for it to exit. It is idempotent:
+// running is cleared in the same critical section that claims the channels,
+// so a second concurrent Stop cannot close p.stop a second time.
 func (p *Poller) Stop() {
 	p.mu.Lock()
-	running, stopCh, doneCh := p.running, p.stop, p.done
-	p.mu.Unlock()
-	if !running {
+	if !p.running {
+		p.mu.Unlock()
 		return
 	}
+	p.running = false
+	stopCh, doneCh := p.stop, p.done
+	p.mu.Unlock()
+
 	close(stopCh)
 	<-doneCh
+
 	p.mu.Lock()
-	p.running = false
 	for _, c := range p.clients {
 		c.Close()
 	}
@@ -370,12 +375,11 @@ func (p *Poller) dispatch(ctx context.Context) {
 	type job struct {
 		name string
 		cl   *i2pcontrol.Client
-		st   *RouterStatus
 	}
 	var jobs []job
 	for name, c := range p.clients {
-		if st, ok := p.statuses[name]; ok {
-			jobs = append(jobs, job{name: name, cl: c, st: st})
+		if _, ok := p.statuses[name]; ok {
+			jobs = append(jobs, job{name: name, cl: c})
 		}
 	}
 	p.mu.RUnlock()
@@ -390,8 +394,16 @@ func (p *Poller) dispatch(ctx context.Context) {
 			continue
 		}
 		p.inFlight[j.name] = true
+		// Snapshot the status for the enrich callback. enrich runs outside
+		// p.mu (webconsole reads are blocking Docker execs), and syncTargets
+		// rewrites Impl/ContainerID/IP under p.mu, so handing the callback
+		// the live pointer would race. The poll result is written back
+		// through a fresh lookup, so only enrich needs this copy.
+		var snap *RouterStatus
 		if st, ok := p.statuses[j.name]; ok {
 			st.InFlight = true
+			cp := *st
+			snap = &cp
 		}
 		p.mu.Unlock()
 
@@ -424,8 +436,10 @@ func (p *Poller) dispatch(ctx context.Context) {
 				return
 			}
 			// Enrich outside the poller mutex: webconsole reads are blocking
-			// Docker execs and must not hold p.mu.
-			if p.enrich != nil {
+			// Docker execs and must not hold p.mu. st is a snapshot taken
+			// under the lock, so the callback cannot observe a concurrent
+			// syncTargets update.
+			if p.enrich != nil && st != nil {
 				p.enrich(ctx, st, sample)
 			}
 			p.mu.Lock()
@@ -448,7 +462,7 @@ func (p *Poller) dispatch(ctx context.Context) {
 			if p.recorder != nil {
 				p.recorder.RecordSample(name, cur.Impl, sample)
 			}
-		}(j.name, j.cl, j.st)
+		}(j.name, j.cl, snap)
 	}
 }
 
@@ -665,7 +679,7 @@ func (p *Poller) aggregateLocked(now time.Time) *NetworkTotals {
 	t := &NetworkTotals{CollectedAt: now}
 	var known, active, tin, tout, part int64
 	var bwIn, bwOut float64
-	var hasKnown, hasActive, hasTin, hasTout, hasPart, hasBW bool
+	var hasKnown, hasActive, hasTin, hasTout, hasPart, hasBWIn, hasBWOut bool
 	for _, st := range p.statuses {
 		t.Routers++
 		if st.State == StateUp {
@@ -702,10 +716,14 @@ func (p *Poller) aggregateLocked(now time.Time) *NetworkTotals {
 		}
 		if v := s.BWInbound1s; v != nil {
 			bwIn += *v
-			hasBW = true
+			hasBWIn = true
 		}
+		// Inbound and outbound are tracked independently: a router that
+		// reports only one of them must not have the other silently dropped
+		// (and the reported one lost with it).
 		if v := s.BWOutbound1s; v != nil {
 			bwOut += *v
+			hasBWOut = true
 		}
 	}
 	if hasKnown {
@@ -723,8 +741,10 @@ func (p *Poller) aggregateLocked(now time.Time) *NetworkTotals {
 	if hasPart {
 		t.TunnelsParticip = &part
 	}
-	if hasBW {
+	if hasBWIn {
 		t.BWInbound1s = &bwIn
+	}
+	if hasBWOut {
 		t.BWOutbound1s = &bwOut
 	}
 	return t

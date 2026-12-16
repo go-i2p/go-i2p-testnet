@@ -251,7 +251,7 @@ func niceCeil(v float64) float64 {
 	exp := math.Floor(math.Log10(v))
 	base := math.Pow(10, exp)
 	for _, m := range []float64{1, 2, 5, 10} {
-		if cand := m * base; cand >= v {
+		if cand := m * base; cand >= v && !math.IsInf(cand, 1) {
 			return cand
 		}
 	}
@@ -264,7 +264,9 @@ func niceCeil(v float64) float64 {
 // 0/1/2/3 rather than 0/0.8/1.6 — fractional labels on an integer metric read
 // as measurements that were never taken.
 func niceScale(maxV float64, integral bool) (top, step float64) {
-	if maxV <= 0 {
+	// A non-finite maximum (a router can report any JSON number) would make
+	// the gridline loop below run forever, so fall back to a unit scale.
+	if !(maxV > 0) || math.IsInf(maxV, 1) || math.IsNaN(maxV) {
 		return 1, 1
 	}
 	raw := maxV / 4
@@ -284,6 +286,11 @@ func niceScale(maxV float64, integral bool) (top, step float64) {
 		}
 	}
 	top = math.Ceil(maxV/step) * step
+	if math.IsInf(top, 1) || math.IsNaN(top) {
+		// maxV was finite but rounding the axis up overflowed float64; the
+		// gridline loop would then never terminate.
+		return maxV, step
+	}
 	if top <= 0 {
 		top = step
 	}

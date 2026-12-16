@@ -61,7 +61,6 @@ var (
 	// I2PControl interface. Started with "start", stopped with "stop"/"exit".
 	i2pControlPassword      string
 	dashPoller              *web.Poller
-	dashServer              *web.Server
 	dashTopology            *dashboard.TopologyService
 	dashCollector           *dashboard.Collector
 	dashTunnels             *tunnelService
@@ -188,7 +187,6 @@ func startDashboard(cli *client.Client, ctx context.Context, dockerDiscovery boo
 	if err != nil {
 		return err
 	}
-	dashServer = srv
 	dashCtx, cancel := context.WithCancel(context.Background())
 	dashCancel = cancel
 	go func() {
@@ -222,7 +220,6 @@ func stopDashboard() {
 		dashRecorder.Close()
 		dashRecorder = nil
 	}
-	dashServer = nil
 }
 
 // runMetadata collects the run metadata recorded with each session: the
@@ -232,7 +229,7 @@ func stopDashboard() {
 func runMetadata(cli *client.Client, ctx context.Context) map[string]string {
 	meta := map[string]string{}
 	for _, node := range []docker_control.NodeType{docker_control.GoI2PNode, docker_control.I2PDNode} {
-		insp, _, err := cli.ImageInspectWithRaw(ctx, node.ImageName)
+		insp, err := cli.ImageInspect(ctx, node.ImageName)
 		if err != nil || insp.ID == "" {
 			continue
 		}
@@ -1296,8 +1293,6 @@ func main() {
 				cleanup(cli, ctx, createdContainers, createdVolumes, NETWORK)
 			}
 			return
-		default:
-			fmt.Println("Unknown command. Type 'help' for a list of commands")
 
 		case "hidden": // This is used for debugging and experimental reasons, not meant to be used for the end user
 			if len(parts) < 2 {
@@ -1368,6 +1363,9 @@ func main() {
 				fmt.Printf("RouterVersion: %v\n", ri.RouterVersion())
 				fmt.Printf("UnCongested: %v\n", ri.UnCongested())
 			}
+
+		default:
+			fmt.Println("Unknown command. Type 'help' for a list of commands")
 		}
 	}
 

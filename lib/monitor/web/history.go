@@ -146,7 +146,7 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view.SessionID = id
-	rec, err := OpenSessionRecorder(s.cfg.SessionDir, id, nil)
+	rec, err := OpenSessionReader(s.cfg.SessionDir, id)
 	if err != nil {
 		view.Note = "cannot read session " + id + ": " + err.Error()
 		s.render(w, "history.html", view)
@@ -288,7 +288,7 @@ func (s *Server) handleHistoryCSV(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "session parameter required", http.StatusBadRequest)
 		return
 	}
-	rec, err := OpenSessionRecorder(s.cfg.SessionDir, id, nil)
+	rec, err := OpenSessionReader(s.cfg.SessionDir, id)
 	if err != nil {
 		http.Error(w, "cannot read session: "+err.Error(), http.StatusBadRequest)
 		return
@@ -298,6 +298,14 @@ func (s *Server) handleHistoryCSV(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	from, to, _ := parseTimeRange(q, now)
 	scope := q.Get("router")
+
+	// Validate the router scope BEFORE writing any header: scope is echoed
+	// into Content-Disposition, and an unvalidated value (quotes, newlines,
+	// arbitrary length) would reach the response header malformed.
+	if scope != "" && scope != "network" && !safeSessionID(scope) {
+		http.Error(w, "bad router name", http.StatusBadRequest)
+		return
+	}
 
 	w.Header().Set("Content-Type", "text/csv")
 	w.Header().Set("Content-Disposition", "attachment; filename=\""+id+"-"+scope+".csv\"")
@@ -323,10 +331,7 @@ func (s *Server) handleHistoryCSV(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if !safeSessionID(scope) {
-		http.Error(w, "bad router name", http.StatusBadRequest)
-		return
-	}
+	// scope was already validated above, before the header was written.
 	cw.Write([]string{
 		"collected_at", "uptime_ms", "version", "status", "net_status",
 		"tunnels_inbound", "tunnels_outbound", "tunnels_participating",
@@ -386,7 +391,7 @@ func (s *Server) handleAPIHistory(w http.ResponseWriter, r *http.Request) {
 		enc.Encode(map[string]string{"error": "bad session id"})
 		return
 	}
-	rec, err := OpenSessionRecorder(s.cfg.SessionDir, id, nil)
+	rec, err := OpenSessionReader(s.cfg.SessionDir, id)
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		enc.Encode(map[string]string{"error": "cannot read session: " + err.Error()})
