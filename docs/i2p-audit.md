@@ -1,5 +1,3 @@
-Understood. Here’s an **end-to-end implementation sequence** for building i2p-audit, from an empty Go project through the full 81-repository audit. The completed pilot is treated as validation input—not as a future phase.
-
 | Channel | Key Action | KPI | Cost | Deadline |
 |---|---|---|---|---|
 | 1. Contracts & scope | Define config, finding statuses, run provenance, and the versioned manifest for all 81 repositories | Every repo has an explicit include/exclude status; output schemas agreed | Low | First |
