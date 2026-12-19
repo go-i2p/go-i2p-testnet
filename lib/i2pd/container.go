@@ -32,6 +32,10 @@ func CreateRouterContainer(cli *client.Client, ctx context.Context, routerID int
 
 	// Host configuration
 	hostConfig := &container.HostConfig{
+		// Run an init process as PID 1 so it reaps zombies and forwards
+		// signals; without it a stop can race PID-1 death into a zombie
+		// that the daemon cannot kill, breaking later restarts.
+		Init:  docker_control.Bool(true),
 		Binds: []string{
 			fmt.Sprintf("%s:/var/lib/i2pd", volumeName),
 			// fmt.Sprintf("%s:/root/.i2pd", volumeName),

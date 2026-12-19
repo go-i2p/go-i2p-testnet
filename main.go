@@ -812,6 +812,13 @@ func syncNetDb(cli *client.Client, ctx context.Context) {
 		timeout := 10 // seconds
 		err := cli.ContainerRestart(ctx, r.ContainerID, container.StopOptions{Timeout: &timeout})
 		if err != nil {
+			// A stop can race PID-1 death into a zombie the daemon cannot
+			// kill; retry once after a short pause before giving up.
+			fmt.Printf("Failed to restart %s to load synced netDb: %v; retrying\n", r.Name, err)
+			time.Sleep(2 * time.Second)
+			err = cli.ContainerRestart(ctx, r.ContainerID, container.StopOptions{Timeout: &timeout})
+		}
+		if err != nil {
 			fmt.Printf("Failed to restart %s to load synced netDb: %v\n", r.Name, err)
 		} else {
 			fmt.Printf("Restarted %s to load synced netDb\n", r.Name)
