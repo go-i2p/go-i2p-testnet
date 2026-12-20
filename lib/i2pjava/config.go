@@ -57,9 +57,10 @@ router.dynamic=%s
 router.updateable=%s
 router.hidden=false
 router.bandwidth=2048
-# Testnet network id (best-effort: Java determines its netid mainly from the
-# reseed/seed files, so this alone does not guarantee netid-5 interop).
-i2p.router.netid=5
+# Testnet network id. Java 2.14's property is router.networkID (Router.java
+# PROP_NETWORK_ID, default 2); "i2p.router.netid" is a no-op. This key lives
+# in /i2p/.i2p/router.config, which survives Java's config rewrites.
+router.networkID=5
 i2np.ntcp.port=12345
 i2np.udp.port=12345
 i2np.udp.internalPort=12345
