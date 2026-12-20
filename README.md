@@ -160,13 +160,16 @@ per-router volume, so restarts don't invalidate published RouterInfos.
 
 Notes:
 - The go-i2p router now **writes its own `router.info`** and publishes its
-  RouterInfo to peers over the live session (not via the shared volume —
-  `sync_shared` only collects the i2pd routers' RIs, so the shared volume's
-  count equals the number of i2pd routers). Because go-i2p's RI reaches the
-  i2pd routers over the session, each i2pd router's netDb count is
-  *(number of i2pd routers) + 1* — e.g. with 4 i2pd routers, `verify_netdb`
-  shows each i2pd router at 5 while the shared volume holds 4. The earlier
-  note that go-i2p "only consumes RouterInfos" is outdated.
+  RouterInfo to peers over the live session. It also publishes its netDb
+  entries into the shared volume via its `/root/.i2pd` mount (the shared
+  volume is bind-mounted into go-i2p containers at **both** `/shared` and
+  `/root/.i2pd` — the same filesystem), so the shared volume's count is
+  **not** simply the number of i2pd routers; it includes go-i2p's entries
+  too. Because go-i2p's RI also reaches the i2pd routers over the session,
+  each i2pd router's netDb count is *(number of i2pd routers) + 1* — e.g.
+  with 4 i2pd routers, `verify_netdb` shows each i2pd router at 5 while the
+  shared volume holds more than 4. The earlier note that go-i2p "only
+  consumes RouterInfos" is outdated.
 - i2pd >= 2.51 is required (the image uses alpine 3.22 / i2pd 2.56): older
   i2pd hardcodes reserved-IP-range rejection when parsing RouterInfos and
   deletes every peer on a private-subnet testnet regardless of
@@ -186,6 +189,12 @@ the first launch (no crash-loop), and the RouterInfos arrive over live NTCP2
 sessions shortly after the i2pd peers come up. (On an older build that *did*
 exit on empty bootstrap, the retry loop was what kept the container alive until
 `sync` published the i2pd RouterInfos.)
+
+> **Note for operators:** the shared volume is bind-mounted into go-i2p
+> containers at **both** `/shared` and `/root/.i2pd` (the same filesystem).
+> This means `verify_netdb` "per-router" counts for go-i2p are actually
+> shared-volume counts, which can be surprising if you expect them to reflect
+> only what go-i2p has learned or published independently.
 
 Known upstream go-i2p gaps this testnet currently surfaces (the point of the
 exercise):
