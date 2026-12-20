@@ -23,8 +23,10 @@ func CreateRouterContainer(cli *client.Client, ctx context.Context, routerID int
 		"networkName":   networkName,
 	}).Debug("Starting router container creation")
 
-	// Create a temporary volume for the configuration
-	volumeName := fmt.Sprintf("router%d_config", routerID)
+	// Create a temporary volume for the configuration. The name carries the
+	// implementation prefix like i2pd's and Java's config volumes, so
+	// prefix-based cleanup of leftovers can't miss go-i2p volumes.
+	volumeName := docker_control.ConfigVolumeName("goi2p", routerID)
 	createOptions := volume.CreateOptions{
 		Name: volumeName,
 	}

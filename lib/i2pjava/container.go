@@ -119,7 +119,7 @@ func CreateRouterContainer(cli *client.Client, ctx context.Context, routerID int
 
 // CreateConfigVolume creates the per-router config volume.
 func CreateConfigVolume(cli *client.Client, ctx context.Context, routerID int) (string, error) {
-	volumeName := fmt.Sprintf("i2pjava_router%d_config", routerID)
+	volumeName := docker_control.ConfigVolumeName("i2pjava", routerID)
 	if _, err := cli.VolumeCreate(ctx, volume.CreateOptions{Name: volumeName}); err != nil {
 		return "", fmt.Errorf("error creating Java config volume: %v", err)
 	}

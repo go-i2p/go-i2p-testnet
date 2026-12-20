@@ -399,6 +399,17 @@ func trackVolume(volumeName string) {
 // were created are tracked for cleanup and running is left false.
 func start(cli *client.Client, ctx context.Context) error {
 	log.Debug("Starting testnet initialization")
+	// Refuse to start on top of leftover state from a prior run: Docker's
+	// VolumeCreate silently reuses an existing volume name, so a stale
+	// network/volume/container would be remounted and the "fresh run"
+	// assumption (and any netDb evidence) would be quietly invalidated.
+	stale, err := docker_control.StaleTestnetState(cli, ctx, NETWORK)
+	if err != nil {
+		log.WithError(err).Warn("stale-state check failed; continuing without it")
+	} else if len(stale) > 0 {
+		return fmt.Errorf("leftover state from a previous run found (%s); remove it with `docker rm -f`/`docker volume rm`/`docker network rm %s` (or `docker system prune` for volumes) and start again",
+			strings.Join(stale, ", "), NETWORK)
+	}
 	// Create Docker network
 	networkName := NETWORK
 	log.WithField("networkName", networkName).Debug("Creating Docker network")
@@ -638,7 +649,7 @@ func addI2PDRouter(cli *client.Client, ctx context.Context, floodfillMode bool) 
 	}
 
 	// Create configuration volume
-	volumeName := fmt.Sprintf("i2pd_router%d_config", routerID)
+	volumeName := docker_control.ConfigVolumeName("i2pd", routerID)
 	createOptions := volume.CreateOptions{
 		Name: volumeName,
 	}

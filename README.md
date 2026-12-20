@@ -40,7 +40,7 @@ stop                 # tear everything down
 
 | Command | Description |
 |---|---|
-| `start` / `stop` | Create/destroy the testnet (network, shared volume, all routers); `start` also boots the status dashboard |
+| `start` / `stop` | Create/destroy the testnet (network, shared volume, all routers); `start` also boots the status dashboard. `start` refuses to run if leftover network/volumes/containers from a prior run exist (Docker would silently reuse them); remove them with `docker rm -f`/`docker volume rm`/`docker network rm` first |
 | `dashboard` | Show the dashboard URL / start it if it was disabled |
 | `status` | List router containers |
 | `usage` | Memory/CPU usage per router |
