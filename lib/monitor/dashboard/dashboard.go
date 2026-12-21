@@ -46,6 +46,10 @@ const PasswordFileName = ".i2pcontrol-password"
 // I2PControlPort is where testnet routers serve I2PControl.
 const I2PControlPort = 7650
 
+// JavaI2PControlPort is the Java I2P webconsole port; Java serves I2PControl
+// as the /i2pcontrol path under it (HTTPS), not on a standalone port.
+const JavaI2PControlPort = 7657
+
 // Implementation names used across the dashboard. These are the only router
 // kinds the testnet knows how to launch, and the values come from the CLI's
 // own router records, never from a per-router list.
@@ -160,6 +164,10 @@ func (s *Source) Targets(ctx context.Context) []web.Target {
 		case "i2pd":
 			t.URL = fmt.Sprintf("https://%s:%d/", rt.IP, I2PControlPort)
 			t.PinnedCertPEM = s.resolver.Cert(ctx, rt)
+		case ImplJava:
+			// Java I2P serves I2PControl as the /i2pcontrol path under
+			// its webconsole (HTTPS on 7657), not a standalone port.
+			t.URL = fmt.Sprintf("https://%s:%d/i2pcontrol/", rt.IP, JavaI2PControlPort)
 		default: // goi2p and anything else: plaintext JSON-RPC
 			t.URL = fmt.Sprintf("http://%s:%d/", rt.IP, I2PControlPort)
 		}

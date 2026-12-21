@@ -718,7 +718,7 @@ func addI2PJavaRouter(cli *client.Client, ctx context.Context, floodfillMode boo
 	}
 	nextIP := fmt.Sprintf("172.28.0.%d", incr)
 
-	configData := i2pjava.GenerateRouterConfig(routerID, nextIP, floodfillMode)
+	configData := i2pjava.GenerateRouterConfig(routerID, nextIP, i2pControlPassword, floodfillMode)
 
 	volumeName, err := i2pjava.CreateConfigVolume(cli, ctx, routerID)
 	if err != nil {

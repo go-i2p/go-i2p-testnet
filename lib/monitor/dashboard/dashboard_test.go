@@ -89,10 +89,11 @@ func TestTargetsBuildPerImpl(t *testing.T) {
 	routers := []Router{
 		{Name: "router-i2pd-1", Impl: "i2pd", IP: "172.28.0.2", ContainerID: "c1"},
 		{Name: "router-goi2p-1", Impl: "goi2p", IP: "172.28.0.3", ContainerID: "c2"},
+		{Name: "router-i2pjava-1", Impl: "i2pjava", IP: "172.28.0.4", ContainerID: "c3"},
 	}
 	src := NewSource(func() []Router { return routers }, NewResolver(nil), "pw", false)
 	targets := src.Targets(context.Background())
-	if len(targets) != 2 {
+	if len(targets) != 3 {
 		t.Fatalf("targets = %d", len(targets))
 	}
 	if targets[0].URL != "https://172.28.0.2:7650/" {
@@ -100,6 +101,9 @@ func TestTargetsBuildPerImpl(t *testing.T) {
 	}
 	if targets[1].URL != "http://172.28.0.3:7650/" {
 		t.Errorf("goi2p URL = %s, want http endpoint", targets[1].URL)
+	}
+	if targets[2].URL != "https://172.28.0.4:7657/i2pcontrol/" {
+		t.Errorf("i2pjava URL = %s, want webconsole /i2pcontrol path", targets[2].URL)
 	}
 }
 

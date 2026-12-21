@@ -33,7 +33,12 @@ const JavaDataDir = "/i2p/.i2p"
 // ip is the container's testnet address, used for i2cp.hostname. The
 // container's entrypoint also rewrites the port and bind keys from EXT_PORT /
 // IP_ADDR env, so those are belt-and-braces here.
-func GenerateRouterConfig(routerID int, ip string, floodfill bool) string {
+//
+// i2pControlPassword enables the I2PControl JSON-RPC endpoint the dashboard
+// polls. Java I2P ships I2PControl disabled by default; it is served as the
+// /i2pcontrol path under the webconsole (port 7657), so enabling it means
+// setting i2pcontrol.enabled plus the i2pd-compatible i2pcontrol.* keys.
+func GenerateRouterConfig(routerID int, ip, i2pControlPassword string, floodfill bool) string {
 	log.WithFields(map[string]interface{}{
 		"routerID":  routerID,
 		"ip":        ip,
@@ -67,5 +72,13 @@ i2np.udp.internalPort=12345
 i2p.dir.base=/i2p
 i2p.dir.config=%s
 i2cp.hostname=%s
-`, strconv.FormatBool(floodfill), dynamic, updateable, JavaDataDir, ip)
+# I2PControl JSON-RPC, served at the /i2pcontrol path under the webconsole
+# (port 7657). Disabled by default in Java I2P; the dashboard polls it like
+# the i2pd/go-i2p endpoint.
+i2pcontrol.enabled=true
+i2pcontrol.requirepass=true
+i2pcontrol.password=%s
+i2pcontrol.address=%s
+i2pcontrol.port=7650
+`, strconv.FormatBool(floodfill), dynamic, updateable, JavaDataDir, ip, i2pControlPassword, ip)
 }
