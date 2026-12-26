@@ -96,7 +96,7 @@ func CreateRouterContainer(cli *client.Client, ctx context.Context, routerID int
 		// Run an init process as PID 1 so it reaps zombies and forwards
 		// signals; without it a stop can race PID-1 death into a zombie
 		// that the daemon cannot kill, breaking later restarts.
-		Init:  docker_control.Bool(true),
+		Init: docker_control.Bool(true),
 		Binds: []string{
 			fmt.Sprintf("%s:/root", volumeName), // Mount at /.go-i2p
 			fmt.Sprintf("%s:/shared", docker_control.SHARED_VOLUME),
